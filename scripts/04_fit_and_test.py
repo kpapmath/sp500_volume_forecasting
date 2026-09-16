@@ -31,14 +31,14 @@ def build_ladder(
 ) -> list[Forecaster]:
     smoother = selected.get("M1_smoother", {"halflife": 20, "lam": 0.65})
     ols = selected.get("M2_ols_lags", {"max_lag": 3})
-    arx = selected.get("M4a_arx", {"p": 3, "use_exog": True})
+    arx = selected.get("M3_arx", {"p": 3, "use_exog": True})
     return [
         Persistence(),
         SmootherBlend(halflife=int(smoother["halflife"]), lam=float(smoother["lam"])),
         OlsLogModel(lag_columns(frame, max_lag=int(ols["max_lag"])), name="M2_ols_lags"),
         ArxLogVolume(p=int(arx["p"]), exog=DEFAULT_EXOG if arx.get("use_exog", True) else None),
         boosting_from_selected(
-            columns, selected.get("M5_xgboost"),
+            columns, selected.get("M4_xgboost"),
             seeds=tuple(range(seed, seed + n_seeds)), n_jobs=n_jobs,
         ),
     ]
@@ -59,10 +59,10 @@ def main() -> int:
     if not selected:
         log.warning("no selected_params.json found; using defaults (run 02 first)")
 
-    m5cfg = cfg["models"]["m5"]
+    m4cfg = cfg["models"]["m4"]
     models = build_ladder(
-        frame, columns, selected, int(cfg["seed"]),
-        int(m5cfg.get("n_seeds", 5)), int(m5cfg.get("n_jobs", 4)),
+        frame, columns, selected, cli.seed_of(cfg),
+        int(m4cfg.get("n_seeds", 5)), int(m4cfg.get("n_jobs", 4)),
     )
 
     actual = split.test["v_next"].to_numpy(dtype=float)
@@ -109,9 +109,9 @@ def main() -> int:
     results.write(tables, "dm_tests.csv", pd.DataFrame(dm_rows))
 
     by_name = {m.name: m for m in models}
-    results.write(tables, "m4a_coefficients.csv", by_name["M4a_arx"].coefficient_table())
-    results.write(tables, "m5_feature_importance.csv",
-                  by_name["M5_xgboost"].feature_importance())
+    results.write(tables, "m3_coefficients.csv", by_name["M3_arx"].coefficient_table())
+    results.write(tables, "m4_feature_importance.csv",
+                  by_name["M4_xgboost"].feature_importance())
 
     predictions.to_parquet(artifacts / "predictions.parquet", index=False)
     best = metrics_frame.iloc[0]["model"]

@@ -56,9 +56,26 @@ CAPTIONS: dict[str, tuple[str, str]] = {
         "tab:selected_params",
         "Selected hyperparameters of each model, one row per parameter.",
     ),
-    "m5_early_stopping.csv": (
-        "tab:m5_early_stopping",
-        "Tree count set by early stopping for each M5 objective-anchor pair.",
+    "m4_early_stopping.csv": (
+        "tab:m4_early_stopping",
+        "Tree count set by early stopping for each M4 objective-anchor pair.",
+    ),
+    "tune_early_stopping.csv": (
+        "tab:tune_early_stopping",
+        "Tree count set by early stopping for each M4 objective-anchor pair, "
+        "before the Ray Tune search.",
+    ),
+    "tune_fold_scores.csv": (
+        "tab:tune_fold_scores",
+        "Per-fold score of every Ray Tune trial, including trials ASHA stopped early.",
+    ),
+    "tune_config_scores.csv": (
+        "tab:tune_config_scores",
+        "Fold-averaged score of every Ray Tune trial, with the pruned trials flagged.",
+    ),
+    "tune_selected.csv": (
+        "tab:tune_selected",
+        "Configuration chosen by the one-standard-error rule from the Ray Tune search.",
     ),
     "test_metrics.csv": (
         "tab:test_metrics",
@@ -76,13 +93,13 @@ CAPTIONS: dict[str, tuple[str, str]] = {
         "tab:dm_tests",
         "Diebold-Mariano tests of equal squared-error accuracy between model pairs.",
     ),
-    "m4a_coefficients.csv": (
-        "tab:m4a_coefficients",
-        "Fitted M4a AR(p)-X coefficients with HAC standard errors.",
+    "m3_coefficients.csv": (
+        "tab:m3_coefficients",
+        "Fitted M3 AR(p)-X coefficients with HAC standard errors.",
     ),
-    "m5_feature_importance.csv": (
-        "tab:m5_feature_importance",
-        "M5 XGBoost gain importance, averaged over the seed ensemble.",
+    "m4_feature_importance.csv": (
+        "tab:m4_feature_importance",
+        "M4 XGBoost gain importance, averaged over the seed ensemble.",
     ),
 }
 

@@ -11,10 +11,10 @@ cv_fold_scores,cv_fold_scores.csv,tab:cv_fold_scores,Raw-scale R-squared and ski
 cv_config_scores,cv_config_scores.csv,tab:cv_config_scores,Fold-averaged cross-validation score of every candidate configuration.,142,28,model;family;stage;config;complexity;mean_r2;sd_r2;se_r2;mean_skill;n_folds;halflife;lam;selected;max_lag;p;use_exog;max_depth;min_child_weight;subsample;colsample_bytree;reg_lambda;reg_alpha;gamma;learning_rate;n_estimators;objective;anchor;recency_halflife
 cv_selected,cv_selected.csv,tab:cv_selected,Configuration chosen for each model by the one-standard-error rule.,5,10,model;family;stage;config;complexity;mean_r2;sd_r2;se_r2;mean_skill;n_folds
 selected_params,selected_params.csv,tab:selected_params,"Selected hyperparameters of each model, one row per parameter.",18,3,model;parameter;value
-m5_early_stopping,m5_early_stopping.csv,tab:m5_early_stopping,Tree count set by early stopping for each M5 objective-anchor pair.,6,5,objective;anchor;median_best_iteration;n_estimators;per_fold
+m4_early_stopping,m4_early_stopping.csv,tab:m4_early_stopping,Tree count set by early stopping for each M4 objective-anchor pair.,6,5,objective;anchor;median_best_iteration;n_estimators;per_fold
 test_metrics,test_metrics.csv,tab:test_metrics,"Out-of-sample accuracy on the 2017-2018 test period, raw volume scale.",5,10,model;family;r2;rmse;mae;mape;r2_log;skill_vs_persistence;dm_stat_vs_persistence;dm_pvalue_vs_persistence
 test_metrics_by_year,test_metrics_by_year.csv,tab:test_metrics_by_year,Out-of-sample accuracy split by calendar year of the test period.,10,5,model;period;n;r2;skill_vs_persistence
-predictions,predictions.csv,tab:predictions,Per-session realised volume and each model's forecast over the test period.,502,7,target_date;actual;M0_persistence;M1_smoother;M2_ols_lags;M4a_arx;M5_xgboost
+predictions,predictions.csv,tab:predictions,Per-session realised volume and each model's forecast over the test period.,502,7,target_date;actual;M0_persistence;M1_smoother;M2_ols_lags;M3_arx;M4_xgboost
 dm_tests,dm_tests.csv,tab:dm_tests,Diebold-Mariano tests of equal squared-error accuracy between model pairs.,10,4,model_a;model_b;dm_stat;dm_pvalue
-m4a_coefficients,m4a_coefficients.csv,tab:m4a_coefficients,Fitted M4a AR(p)-X coefficients with HAC standard errors.,20,5,term;coefficient;std_error;t_stat;p_value
-m5_feature_importance,m5_feature_importance.csv,tab:m5_feature_importance,"M5 XGBoost gain importance, averaged over the seed ensemble.",78,3,feature;gain;share
+m3_coefficients,m3_coefficients.csv,tab:m3_coefficients,Fitted M3 AR(p)-X coefficients with HAC standard errors.,20,5,term;coefficient;std_error;t_stat;p_value
+m4_feature_importance,m4_feature_importance.csv,tab:m4_feature_importance,"M4 XGBoost gain importance, averaged over the seed ensemble.",78,3,feature;gain;share

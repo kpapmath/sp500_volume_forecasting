@@ -69,7 +69,7 @@ def tune_ols_lags(folds: list, frame: pd.DataFrame, lags: list[int]) -> tuple[di
 def tune_arx(folds: list, orders: list[int]) -> tuple[dict[str, Any], list]:
     grid = [{"p": p, "use_exog": use} for p in orders for use in (True, False)]
     selected, fold_table, config_table = cross_validate(
-        "M4a_arx", "timeseries",
+        "M3_arx", "timeseries",
         lambda p: ArxLogVolume(p=p["p"], exog=DEFAULT_EXOG if p["use_exog"] else None),
         grid, folds, complexity_of=lambda p: p["p"] + (1 if p["use_exog"] else 0),
     )
@@ -119,7 +119,7 @@ def tune_boosting(
         for objective in objectives for anchor in anchors for hl in halflives
     ]
     switches, folds_a, configs_a = cross_validate(
-        "M5_xgboost", "boosting", make, stage_a, folds,
+        "M4_xgboost", "boosting", make, stage_a, folds,
         stage="switches", complexity_of=switch_complexity,
     )
     chosen = switches.params
@@ -141,7 +141,7 @@ def tune_boosting(
         for draw in random_search_grid(space, n_iter=int(mcfg["n_iter"]), seed=seed)
     ]
     selected, folds_b, configs_b = cross_validate(
-        "M5_xgboost", "boosting", make, stage_b, folds,
+        "M4_xgboost", "boosting", make, stage_b, folds,
         stage="hyperparameters", complexity_of=lambda p: p["max_depth"],
     )
     return (
@@ -152,7 +152,7 @@ def tune_boosting(
 
 
 def main() -> int:
-    args = cli.base_parser("Expanding-window cross-validation of M0-M5.").parse_args()
+    args = cli.base_parser("Expanding-window cross-validation of M0-M4.").parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
     tables = cli.results_dir(cfg)
@@ -177,10 +177,10 @@ def main() -> int:
     collect(staged)
     selected["M2_ols_lags"], staged = tune_ols_lags(folds, frame, list(mcfg["m2_max_lags"]))
     collect(staged)
-    selected["M4a_arx"], staged = tune_arx(folds, list(mcfg["m4a_orders"]))
+    selected["M3_arx"], staged = tune_arx(folds, list(mcfg["m3_orders"]))
     collect(staged)
-    selected["M5_xgboost"], staged, probes = tune_boosting(
-        columns, folds, int(cfg["seed"]), mcfg["m5"]
+    selected["M4_xgboost"], staged, probes = tune_boosting(
+        columns, folds, cli.seed_of(cfg), mcfg["m4"]
     )
     collect(staged)
 
@@ -188,7 +188,7 @@ def main() -> int:
     config_scores = pd.concat(config_tables, ignore_index=True)
     results.write(tables, "cv_fold_scores.csv", fold_scores)
     results.write(tables, "cv_config_scores.csv", config_scores)
-    results.write(tables, "m5_early_stopping.csv", probes)
+    results.write(tables, "m4_early_stopping.csv", probes)
 
     chosen = config_scores[config_scores["selected"]]
     keep = ["model", "family", "stage", "config", "complexity", "mean_r2", "sd_r2",

@@ -31,7 +31,7 @@ DEFAULT_EXOG = (
 
 
 class ArxLogVolume(LogTargetForecaster):
-    name = "M4a_arx"
+    name = "M3_arx"
     family = "timeseries"
 
     def __init__(

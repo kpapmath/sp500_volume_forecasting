@@ -26,6 +26,14 @@ def setup(args: argparse.Namespace) -> dict[str, Any]:
     return load_config(args.config)
 
 
+def seed_of(cfg: dict[str, Any], default: int = 42) -> int:
+    """Read the run seed, tolerating the `noseed` spelling used in config.yaml."""
+    for key in ("seed", "noseed"):
+        if key in cfg:
+            return int(cfg[key])
+    return default
+
+
 def resolve(path: str | Path) -> Path:
     candidate = Path(path)
     return candidate if candidate.is_absolute() else PROJECT_ROOT / candidate

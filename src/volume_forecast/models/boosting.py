@@ -45,7 +45,7 @@ def raw_rmse(y_true: np.ndarray, margin: np.ndarray) -> float:
 
 
 class BoostedLogVolume(LogTargetForecaster):
-    name = "M5_xgboost"
+    name = "M4_xgboost"
     family = "boosting"
 
     def __init__(
