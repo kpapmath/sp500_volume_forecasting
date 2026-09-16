@@ -2,23 +2,29 @@ PYTHON ?= python3
 VENV := .venv
 PY := $(VENV)/bin/python
 
-.PHONY: all setup features cv test clean distclean
+.PHONY: all setup download-vix explore features cv test clean distclean
 
-all: features cv test
+all: explore features cv test
 
 setup:
 	$(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -r requirements.txt
 
+download-vix:
+	$(PY) scripts/00_download_vix.py
+
+explore:
+	$(PY) scripts/01_explore_data.py
+
 features:
-	$(PY) scripts/01_build_features.py
+	$(PY) scripts/02_build_features.py
 
 cv:
-	$(PY) scripts/02_cross_validate.py
+	$(PY) scripts/03_cross_validate.py
 
 test:
-	$(PY) scripts/03_fit_and_test.py
+	$(PY) scripts/04_fit_and_test.py
 
 clean:
 	rm -rf artifacts/*.parquet artifacts/*.json results/*.csv

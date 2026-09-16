@@ -10,7 +10,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from volume_forecast import cli, results  # noqa: E402
-from volume_forecast.data import align_vix, describe_by_year, load_prices, load_vix  # noqa: E402
+from volume_forecast.data import align_vix, load_prices, load_vix  # noqa: E402
 from volume_forecast.features import (  # noqa: E402
     TARGET_DATE,
     build_from_config,
@@ -38,9 +38,6 @@ def main() -> int:
     groups = feature_groups(columns)
     split = train_test_split(frame, cfg)
     log.info("%s", split)
-
-    summary = describe_by_year(prices).reset_index()
-    results.write(tables, "data_summary.csv", summary)
 
     shape = pd.DataFrame([
         {"quantity": "raw sessions", "value": len(prices),

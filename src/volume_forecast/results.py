@@ -11,6 +11,19 @@ CAPTIONS: dict[str, tuple[str, str]] = {
         "tab:data_summary",
         "S&P 500 traded volume by calendar year over the raw sample.",
     ),
+    "event_profile.csv": (
+        "tab:event_profile",
+        "Average traded volume on scheduled-event sessions, relative to the "
+        "trailing 20-session mean.",
+    ),
+    "weekday_profile.csv": (
+        "tab:weekday_profile",
+        "Average traded volume by weekday, relative to the trailing 20-session mean.",
+    ),
+    "log_volume_acf.csv": (
+        "tab:log_volume_acf",
+        "Autocorrelation of log traded volume at lags 1 to 40.",
+    ),
     "feature_matrix.csv": (
         "tab:feature_matrix",
         "Shape of the version-3 feature matrix and of the chronological split.",

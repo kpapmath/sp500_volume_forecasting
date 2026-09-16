@@ -1,5 +1,8 @@
 table_id,file,label,caption,n_rows,n_columns,columns
 data_summary,data_summary.csv,tab:data_summary,S&P 500 traded volume by calendar year over the raw sample.,19,6,year;n_days;mean;median;min;max
+event_profile,event_profile.csv,tab:event_profile,"Average traded volume on scheduled-event sessions, relative to the trailing 20-session mean.",11,3,event;n_days;relative_volume
+weekday_profile,weekday_profile.csv,tab:weekday_profile,"Average traded volume by weekday, relative to the trailing 20-session mean.",5,3,weekday;n_days;relative_volume
+log_volume_acf,log_volume_acf.csv,tab:log_volume_acf,Autocorrelation of log traded volume at lags 1 to 40.,40,2,lag;autocorrelation
 feature_matrix,feature_matrix.csv,tab:feature_matrix,Shape of the version-3 feature matrix and of the chronological split.,5,4,quantity;value;start;end
 feature_groups,feature_groups.csv,tab:feature_groups,Every version-3 predictor and the group it belongs to.,78,2,group;feature
 feature_group_counts,feature_group_counts.csv,tab:feature_group_counts,Number of version-3 predictors in each feature group.,6,2,group;n_features
