@@ -4,3 +4,11 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "N"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: spins up a Ray cluster; deselect with -m 'not slow'",
+]

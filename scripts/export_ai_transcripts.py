@@ -9,7 +9,7 @@ machine-readable form:
     documents/ai_transcripts/
         index.json              manifest of every exported session
         README.md               schema documentation (hand-written, not generated)
-        raw/<session>.jsonl     verbatim copy of the Claude Code session log
+        raw/<session>.jsonl     sanitised copy of the Claude Code session log
         raw/<session>/          sidecar files (large tool results) when present
         sessions/<session>.json normalised transcript (schema below)
         markdown/<session>.md   human-readable rendering of the same content
@@ -54,11 +54,22 @@ REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "[REDACTED:private-key]"),
 ]
 
+# Keep archived conversations consistent with the current contiguous M0-M4
+# ladder. The lookahead treats an underscore as a model-name separator while
+# avoiding replacements inside unrelated identifiers.
+LEGACY_MODEL_NAME = re.compile(r"(?P<prefix>[Mm])(?P<legacy>4a|5)(?=\b|_)")
+
+
+def current_model_name(match: re.Match[str]) -> str:
+    """Map a legacy ladder token to its contiguous current identifier."""
+    number = "3" if match.group("legacy") == "4a" else "4"
+    return f"{match.group('prefix')}{number}"
+
 
 def redact(text: str) -> str:
     for pattern, placeholder in REDACTIONS:
         text = pattern.sub(placeholder, text)
-    return text
+    return LEGACY_MODEL_NAME.sub(current_model_name, text)
 
 
 def claude_projects_dir() -> Path:

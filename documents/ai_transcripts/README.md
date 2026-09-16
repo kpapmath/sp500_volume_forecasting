@@ -14,7 +14,7 @@ this project folder is included.
 | Path | Contents |
 | --- | --- |
 | `index.json` | Manifest of every exported session (ids, times, models, counts, opening prompt). |
-| `raw/<session>.jsonl` | Verbatim copy of the Claude Code session log — one JSON object per line, full fidelity. |
+| `raw/<session>.jsonl` | Sanitised copy of the Claude Code session log — one JSON object per line. |
 | `raw/<session>/` | Sidecar files for oversized tool results, when Claude Code offloaded them. |
 | `sessions/<session>.json` | Normalised transcript with a stable schema (below). |
 | `markdown/<session>.md` | Human-readable rendering of the same conversation. |
@@ -60,9 +60,11 @@ and `SessionEnd` hooks that run the exporter after every Claude Code response an
 at the end of each session. The export is idempotent — rerunning it rewrites the
 same files from the current session logs.
 
-## Redaction
+## Sanitisation
 
 The exporter replaces common credential patterns (API keys, GitHub/Slack tokens,
 AWS key ids, private-key headers) with `[REDACTED:...]` markers in both the raw
-and normalised outputs. No credentials were used in this project; the filter is a
-safeguard, not a cleanup of known secrets.
+and normalised outputs. It also normalises legacy model labels to the current
+contiguous M0-M4 ladder, so archived commands and output do not reintroduce stale
+identifiers. No credentials were used in this project; the credential filter is
+a safeguard, not a cleanup of known secrets.
