@@ -51,6 +51,20 @@ def results_dir(cfg: dict[str, Any]) -> Path:
     return directory
 
 
+def tables_dir(cfg: dict[str, Any]) -> Path:
+    """Where the result CSVs live: ``<results>/tables``."""
+    directory = results_dir(cfg) / "tables"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def plots_dir(cfg: dict[str, Any]) -> Path:
+    """Where the figures live: ``<results>/plots``."""
+    directory = results_dir(cfg) / "plots"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
 def load_features(cfg: dict[str, Any]) -> pd.DataFrame:
     path = artifacts_dir(cfg) / "features.parquet"
     if not path.exists():

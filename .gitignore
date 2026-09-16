@@ -9,3 +9,4 @@ artifacts/*.parquet
 artifacts/*.json
 artifacts/ray_results/
 mlruns/
+/results/

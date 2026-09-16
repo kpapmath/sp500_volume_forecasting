@@ -1,8 +1,10 @@
 # Unit tests
 
-847 tests over the `volume_forecast` package and the pipeline scripts. They run
-on synthetic data only — the CSVs in `data/` are never read — so the suite is
-fast, deterministic, and works on a clean checkout.
+912 tests over the `volume_forecast` package and the pipeline scripts. They run
+on synthetic data — the CSVs in `data/` are never read — so the suite is fast,
+deterministic, and works on a clean checkout. The one exception is
+`test_plots.py`, which reads the generated tables in `results/tables` and skips
+itself when they are not there.
 
 ```bash
 make setup-dev     # venv + requirements-dev.txt (pytest, ruff)
@@ -42,7 +44,13 @@ own variants.
 | `test_results.py` | CSV writing and the table index |
 | `test_cli.py` | config loading, path resolution, the feature cache |
 | `test_tune_ray.py` | config normalisation, complexity penalties, trial tables, the Ray driver |
+| `test_plots.py` | the house style, the bar/marker geometry, and every figure's structure |
 | `test_pipeline.py` | the stages end to end, the script helpers, and `config.yaml` itself |
+
+`test_plots.py` builds each figure from the CSVs in `results/tables` and asserts
+the structure that carries meaning - mark counts, colours, labels, axis ranges -
+rather than comparing pixels, so it catches a broken chart without being a
+screenshot test. It skips itself when the tables have not been generated.
 
 ## Notes
 

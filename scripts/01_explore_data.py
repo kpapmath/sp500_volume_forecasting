@@ -72,7 +72,7 @@ def autocorrelation(prices: pd.DataFrame, max_lag: int = 40) -> pd.DataFrame:
 def main() -> int:
     args = cli.base_parser("Validate the raw data and tabulate descriptive statistics.")
     cfg = cli.setup(args.parse_args())
-    tables = cli.results_dir(cfg)
+    tables = cli.tables_dir(cfg)
 
     prices = load_prices(cfg["paths"]["raw_csv"])
     log.info("validated %d sessions, %s to %s", len(prices),

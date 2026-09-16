@@ -3,11 +3,11 @@ VENV := .venv
 PY := $(VENV)/bin/python
 
 .PHONY: all setup setup-tune setup-dev download-vix explore features cv tune test \
-        unit unit-all lint transcripts \
+        plots unit unit-all lint transcripts \
         docker-build mlflow-up mlflow-down tune-docker pipeline-docker docker-down \
         clean distclean
 
-all: explore features cv test
+all: explore features cv test plots
 
 setup:
 	$(PYTHON) -m venv $(VENV)
@@ -41,6 +41,9 @@ tune:
 
 test:
 	$(PY) scripts/04_fit_and_test.py
+
+plots:
+	$(PY) scripts/06_plots.py
 
 # --- unit tests -----------------------------------------------------------
 # `unit` skips the one test that starts a Ray cluster; `unit-all` includes it.
@@ -81,7 +84,8 @@ transcripts:
 	$(PYTHON) scripts/export_ai_transcripts.py
 
 clean:
-	rm -rf artifacts/*.parquet artifacts/*.json artifacts/ray_results results/*.csv
+	rm -rf artifacts/*.parquet artifacts/*.json artifacts/ray_results \
+		results/tables/*.csv results/plots/*.png
 
 distclean: clean
 	rm -rf $(VENV) .ruff_cache .pytest_cache **/__pycache__

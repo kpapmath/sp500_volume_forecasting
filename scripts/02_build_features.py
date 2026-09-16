@@ -26,7 +26,7 @@ def main() -> int:
     args = cli.base_parser("Build the version-3 feature matrix.").parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
-    tables = cli.results_dir(cfg)
+    tables = cli.tables_dir(cfg)
 
     prices = load_prices(cfg["paths"]["raw_csv"])
     vix = None

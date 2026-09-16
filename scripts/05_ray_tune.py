@@ -117,7 +117,7 @@ def main() -> int:
     args = parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
-    tables = cli.results_dir(cfg)
+    tables = cli.tables_dir(cfg)
     tcfg = _tuning_config(cfg, args)
     seed = cli.seed_of(cfg)
 

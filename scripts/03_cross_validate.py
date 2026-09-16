@@ -155,7 +155,7 @@ def main() -> int:
     args = cli.base_parser("Expanding-window cross-validation of M0-M4.").parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
-    tables = cli.results_dir(cfg)
+    tables = cli.tables_dir(cfg)
 
     frame = cli.load_features(cfg)
     columns = feature_columns(frame)
