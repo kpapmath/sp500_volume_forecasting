@@ -76,7 +76,8 @@ written by stages 1–4. Stage 1 is independent of the rest. Every script accept
 
 `results/tables/index.csv` and `results/plots/index.csv` list every output with a
 caption and a LaTeX label, so the tables and figures can be pulled straight into
-a write-up.
+a write-up. For what the 78 predictors are and why, see
+[`documents/explanatory_docs/features.md`](documents/explanatory_docs/features.md).
 
 ### The model ladder
 
@@ -243,6 +244,20 @@ make tune-docker ARGS="--models M4_xgboost --promote"
 
 Full documentation in [`TUNING.md`](TUNING.md). This path is **not** needed to
 reproduce the committed results — those come from `make cv`.
+
+### Feature-block ablation
+
+`scripts/07_vix_ablation.py` measures what the nine VIX predictors actually buy.
+Only M4 reads them, so M0–M3 double as a control that must not move.
+
+```bash
+make ablation                              # ~5 minutes
+make ablation ARGS="--n-seeds 100 --skip-retune"
+```
+
+It needs `artifacts/selected_params.json` from stage 3, and writes seven
+`vix_*` tables plus figures 12 and 13. The headline verdict lands in
+`results/tables/vix_significance.csv`.
 
 ### Starting clean
 

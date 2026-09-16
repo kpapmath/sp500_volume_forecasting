@@ -115,6 +115,16 @@ CAPTIONS: dict[str, tuple[str, str]] = {
         "fig:m3_coefficients",
         "Fitted M3 AR(3)-X coefficients with HAC 95% intervals.",
     ),
+    "12_vix_ablation.png": (
+        "fig:vix_ablation",
+        "M4 out-of-sample R-squared with and without the VIX feature block, one "
+        "fit per seed, and the paired per-seed difference.",
+    ),
+    "13_vix_by_period.png": (
+        "fig:vix_by_period",
+        "Change in M4 R-squared from adding the VIX block, by cross-validation "
+        "year and over the test period.",
+    ),
 }
 
 FEATURE_LABELS = {
@@ -354,8 +364,15 @@ def save(fig: Figure, path: Path) -> Path:
     return path
 
 
-def write_index(directory: Path, filenames: Sequence[str]) -> Path:
-    """A caption index for the figures, mirroring the one the tables carry."""
+def write_index(directory: Path, filenames: Sequence[str] | None = None) -> Path:
+    """A caption index for the figures, mirroring the one the tables carry.
+
+    With no explicit list it indexes whatever PNGs are on disk, so a script that
+    renders only part of the set does not drop the rest from the index.
+    """
+    if filenames is None:
+        filenames = sorted(p.name for p in directory.glob("*.png"))
+    order = list(CAPTIONS)
     rows = [
         {
             "figure_id": Path(name).stem,
@@ -363,10 +380,14 @@ def write_index(directory: Path, filenames: Sequence[str]) -> Path:
             "label": CAPTIONS.get(name, (f"fig:{Path(name).stem}", ""))[0],
             "caption": CAPTIONS.get(name, ("", ""))[1],
         }
-        for name in filenames
+        for name in sorted(
+            filenames, key=lambda n: (order.index(n) if n in order else len(order), n)
+        )
     ]
     path = directory / "index.csv"
-    pd.DataFrame(rows).to_csv(path, index=False)
+    # Explicit columns so an empty directory still writes a parseable header.
+    frame = pd.DataFrame(rows, columns=["figure_id", "file", "label", "caption"])
+    frame.to_csv(path, index=False)
     return path
 
 
@@ -929,4 +950,134 @@ def m3_coefficients(coefficients: pd.DataFrame, *, drop_intercept: bool = True) 
     ax.tick_params(axis="y", length=0)
     ax.set_xlabel("coefficient on next-session log volume (HAC 95% interval)")
     ax.legend(loc="lower right")
+    return fig
+
+
+# --------------------------------------------------------------------------
+# 05 - feature-block ablation
+# --------------------------------------------------------------------------
+
+VARIANT_LABELS = {
+    "with_vix": "with VIX (78 features)",
+    "without_vix": "without VIX (69 features)",
+    "without_vix_retuned": "without VIX, re-tuned",
+}
+
+
+def vix_ablation(seed_scores: pd.DataFrame, significance: pd.DataFrame) -> Figure:
+    """Per-seed R-squared for both variants, and the paired difference."""
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 3.9), width_ratios=(1.25, 1.0))
+    top = header(
+        fig, "Does the VIX block improve the boosted model?",
+        "One fit per seed on the same training rows, scored on 2017-2018. The two "
+        "distributions overlap heavily. The mean gap is reliable against seed "
+        "noise, which is a weaker claim than a significant gain in forecast "
+        "accuracy - for that, see the Diebold-Mariano test.", gap_pt=26.0,
+    )
+    fig.subplots_adjust(left=0.155, right=0.985, top=top, bottom=0.17, wspace=0.34)
+
+    wide = seed_scores.pivot(index="seed", columns="variant", values="r2")
+    variants = ["without_vix", "with_vix"]
+    colors = {"with_vix": SERIES_1, "without_vix": SERIES_2}
+
+    left = axes[0]
+    positions = np.arange(len(variants), dtype=float)
+    spread = 0.20
+    rng = np.random.default_rng(0)
+    for index, variant in enumerate(variants):
+        values = wide[variant].to_numpy(dtype=float)
+        jitter = rng.uniform(-spread, spread, len(values))
+        left.plot(values, positions[index] + jitter, "o", color=colors[variant],
+                  markersize=6, markeredgecolor=SURFACE, markeredgewidth=1.2,
+                  linestyle="none", alpha=0.85, zorder=3)
+        left.plot([values.mean()], [positions[index]], "|", color=INK,
+                  markersize=26, markeredgewidth=2.0, zorder=4)
+        left.annotate(f"mean {values.mean():.3f}",
+                      xy=(values.mean(), positions[index] - 0.40),
+                      xytext=(0, 0), textcoords="offset points", ha="center",
+                      va="top", fontsize=9, color=INK_SECONDARY)
+
+    left.set_ylim(-0.75, len(variants) - 0.25)
+    left.set_yticks(positions, [VARIANT_LABELS[v].replace(" (", "\n(") for v in variants])
+    left.tick_params(axis="y", length=0)
+    grid_on(left, "x")
+    hide_spines(left, keep=("bottom",))
+    left.set_xlabel("R-squared on 2017-2018")
+    panel_heading(left, "Per-seed scores")
+
+    right = axes[1]
+    delta = (wide["with_vix"] - wide["without_vix"]).to_numpy(dtype=float)
+    row = significance[significance["test"].str.startswith("seed sweep")]
+    estimate_col = "delta_r2" if "delta_r2" in significance.columns else "estimate"
+    limit = max(float(np.abs(delta).max()) * 1.25, 1e-6)
+    right.set_xlim(-limit, limit)
+    right.set_ylim(-0.75, 0.75)
+    grid_on(right, "x")
+    hide_spines(right, keep=("bottom",))
+
+    jitter = rng.uniform(-0.28, 0.28, len(delta))
+    right.plot(delta, jitter, "o", color=SERIES_1, markersize=6,
+               markeredgecolor=SURFACE, markeredgewidth=1.2, linestyle="none",
+               alpha=0.85, zorder=3)
+    right.axvline(0.0, color=AXIS, lw=1.0, zorder=2)
+    if not row.empty:
+        mean = float(row[estimate_col].iloc[0])
+        low, high = float(row["ci_low"].iloc[0]), float(row["ci_high"].iloc[0])
+        right.plot([low, high], [-0.52, -0.52], color=INK, lw=2.0, zorder=5,
+                   solid_capstyle="butt")
+        right.plot([mean], [-0.52], "o", color=INK, markersize=7,
+                   markeredgecolor=SURFACE, markeredgewidth=1.5, zorder=6)
+        right.annotate(
+            f"mean {mean:+.4f}   95% CI [{low:+.4f}, {high:+.4f}]",
+            xy=(mean, -0.62), xytext=(0, 0), textcoords="offset points",
+            ha="center", va="top", fontsize=9, color=INK,
+        )
+    right.set_yticks([])
+    right.set_xlabel("R-squared with VIX minus without")
+    panel_heading(right, "Paired difference, by seed")
+    return fig
+
+
+def vix_by_period(fold_scores: pd.DataFrame, test_metrics: pd.DataFrame) -> Figure:
+    """Where the block helps and where it hurts, period by period."""
+    fig, ax = plt.subplots(figsize=(8.4, 3.9))
+    top = header(
+        fig, "The VIX block does not help consistently",
+        "Change in R-squared from adding the block, holding the tuned "
+        "hyperparameters fixed. Positive means VIX helped that period.",
+    )
+    fig.subplots_adjust(left=0.175, right=0.97, top=top, bottom=0.155)
+
+    folds = fold_scores.pivot(index="validation_year", columns="variant", values="r2")
+    labels = [str(int(y)) for y in folds.index]
+    deltas = (folds["with_vix"] - folds["without_vix"]).tolist()
+
+    test = test_metrics.set_index("variant")["r2"]
+    if {"with_vix", "without_vix"} <= set(test.index):
+        labels.append("2017-2018\ntest")
+        deltas.append(float(test["with_vix"] - test["without_vix"]))
+
+    values = np.asarray(deltas, dtype=float)
+    positions = np.arange(len(values), dtype=float)
+    limit = float(np.abs(values).max()) * 1.45
+
+    ax.set_xlim(-limit, limit)
+    ax.set_ylim(-0.7, len(values) - 0.3)
+    grid_on(ax, "x")
+    hide_spines(ax, keep=("bottom",))
+
+    thickness = band_fraction(ax, len(values))
+    colors = [POS if value >= 0 else NEG for value in values]
+    rounded_bars(ax, positions, values, base=0.0, thickness=thickness, color=colors)
+    ax.axvline(0.0, color=AXIS, lw=1.0, zorder=4)
+
+    for position, value in zip(positions, values, strict=True):
+        ax.annotate(f"{value:+.4f}", xy=(value, position),
+                    xytext=(7 if value >= 0 else -7, 0), textcoords="offset points",
+                    va="center", ha="left" if value >= 0 else "right",
+                    fontsize=9, color=INK_SECONDARY)
+
+    ax.set_yticks(positions, labels)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlabel("change in R-squared from adding the VIX block")
     return fig

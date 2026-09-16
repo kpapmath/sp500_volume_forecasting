@@ -12,7 +12,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from volume_forecast import cli, results  # noqa: E402
+from volume_forecast import cli, explain, results  # noqa: E402
 from volume_forecast.evaluate import by_period, diebold_mariano, metric_table  # noqa: E402
 from volume_forecast.features import TARGET_DATE, feature_columns  # noqa: E402
 from volume_forecast.models.base import Forecaster  # noqa: E402
@@ -110,9 +110,30 @@ def main() -> int:
 
     by_name = {m.name: m for m in models}
     results.write(tables, "m3_coefficients.csv", by_name["M3_arx"].coefficient_table())
-    results.write(tables, "m4_feature_importance.csv",
-                  by_name["M4_xgboost"].feature_importance())
+    gain = by_name["M4_xgboost"].feature_importance()
+    results.write(tables, "m4_feature_importance.csv", gain)
 
+    # --- SHAP -------------------------------------------------------------
+    # Exact TreeSHAP over the test period, averaged across the seed ensemble.
+    boosted = by_name["M4_xgboost"]
+    shap = boosted.shap_table(split.test)
+    error = explain.additivity_error(shap, boosted.margin(split.test))
+    log.info("SHAP: %d sessions x %d features, additivity error %.2e",
+             len(shap), shap.shape[1] - 1, error)
+    if error > 1e-3:
+        log.warning("SHAP contributions do not sum to the model margin "
+                    "(max gap %.2e); treat the breakdown with caution", error)
+
+    shap_out = shap.reset_index().rename(columns={"Date": "date"})
+    shap_out.insert(1, "target_date", split.test[TARGET_DATE].to_numpy())
+    results.write(tables, "m4_shap_values.csv", shap_out)
+
+    summary = explain.summary_table(shap)
+    results.write(tables, "m4_shap_summary.csv", summary)
+    results.write(tables, "m4_shap_by_group.csv", explain.group_table(summary))
+    results.write(tables, "m4_shap_vs_gain.csv", explain.compare_with_gain(summary, gain))
+
+    shap.to_parquet(artifacts / "m4_shap.parquet")
     predictions.to_parquet(artifacts / "predictions.parquet", index=False)
     best = metrics_frame.iloc[0]["model"]
     log.info("best model: %s (R2 %.4f vs persistence %.4f)", best,

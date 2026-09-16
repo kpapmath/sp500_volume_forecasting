@@ -491,3 +491,89 @@ class TestCaptionIndex:
     def test_write_index_falls_back_for_unknown_figures(self, tmp_path):
         index = pd.read_csv(plots.write_index(tmp_path, ["99_extra.png"]))
         assert index["label"].iloc[0] == "fig:99_extra"
+
+
+class TestAblationFigures:
+    """Figures for the VIX ablation; they skip until script 07 has been run."""
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def seed_scores():
+        return table("vix_seed_scores.csv")
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def significance():
+        return table("vix_significance.csv")
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def fold_scores():
+        return table("vix_fold_scores.csv")
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def ablation_metrics():
+        return table("vix_test_metrics.csv")
+
+    def test_ablation_plots_both_variants(self, seed_scores, significance):
+        fig = plots.vix_ablation(seed_scores, significance)
+        assert len(fig.axes) == 2
+        labels = [t.get_text() for t in fig.axes[0].get_yticklabels()]
+        assert len(labels) == 2
+        assert any("with VIX" in label for label in labels)
+
+    def test_ablation_draws_one_marker_per_seed(self, seed_scores, significance):
+        fig = plots.vix_ablation(seed_scores, significance)
+        n_seeds = seed_scores["seed"].nunique()
+        drawn = [line for line in fig.axes[0].lines if line.get_marker() == "o"]
+        assert sum(len(line.get_xdata()) for line in drawn) == 2 * n_seeds
+
+    def test_ablation_difference_panel_is_centred_on_zero(self, seed_scores,
+                                                          significance):
+        fig = plots.vix_ablation(seed_scores, significance)
+        low, high = fig.axes[1].get_xlim()
+        assert low == pytest.approx(-high)
+
+    def test_by_period_covers_every_fold_plus_the_test(self, fold_scores,
+                                                       ablation_metrics):
+        fig = plots.vix_by_period(fold_scores, ablation_metrics)
+        labels = [t.get_text() for t in fig.axes[0].get_yticklabels()]
+        assert len(labels) == fold_scores["validation_year"].nunique() + 1
+        assert "test" in labels[-1]
+
+    def test_by_period_colours_gains_and_losses_differently(self, fold_scores,
+                                                            ablation_metrics):
+        wide = fold_scores.pivot(index="validation_year", columns="variant", values="r2")
+        delta = wide["with_vix"] - wide["without_vix"]
+        fig = plots.vix_by_period(fold_scores, ablation_metrics)
+        expected = 2 if (delta > 0).any() and (delta < 0).any() else 1
+        assert len({p.get_facecolor() for p in fig.axes[0].patches}) == expected
+
+    def test_both_ablation_figures_save(self, tmp_path, seed_scores, significance,
+                                        fold_scores, ablation_metrics):
+        for name, figure in (
+            ("ablation", plots.vix_ablation(seed_scores, significance)),
+            ("by_period", plots.vix_by_period(fold_scores, ablation_metrics)),
+        ):
+            assert plots.save(figure, tmp_path / f"{name}.png").stat().st_size > 5_000
+
+
+class TestIndexScansDisk:
+    def test_index_without_a_list_picks_up_whatever_is_there(self, tmp_path):
+        for name in ("11_m3_coefficients.png", "01_volume_history.png"):
+            (tmp_path / name).write_bytes(b"x")
+        index = pd.read_csv(plots.write_index(tmp_path))
+        assert index["file"].tolist() == ["01_volume_history.png",
+                                          "11_m3_coefficients.png"]
+
+    def test_unknown_figures_sort_after_the_documented_ones(self, tmp_path):
+        for name in ("zz_extra.png", "02_log_volume_acf.png"):
+            (tmp_path / name).write_bytes(b"x")
+        index = pd.read_csv(plots.write_index(tmp_path))
+        assert index["file"].tolist() == ["02_log_volume_acf.png", "zz_extra.png"]
+
+    def test_an_empty_directory_still_writes_a_parseable_header(self, tmp_path):
+        index = pd.read_csv(plots.write_index(tmp_path))
+        assert index.empty
+        assert list(index.columns) == ["figure_id", "file", "label", "caption"]

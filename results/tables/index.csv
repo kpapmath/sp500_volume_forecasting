@@ -18,3 +18,10 @@ predictions,predictions.csv,tab:predictions,Per-session realised volume and each
 dm_tests,dm_tests.csv,tab:dm_tests,Diebold-Mariano tests of equal squared-error accuracy between model pairs.,10,4,model_a;model_b;dm_stat;dm_pvalue
 m3_coefficients,m3_coefficients.csv,tab:m3_coefficients,Fitted M3 AR(p)-X coefficients with HAC standard errors.,20,5,term;coefficient;std_error;t_stat;p_value
 m4_feature_importance,m4_feature_importance.csv,tab:m4_feature_importance,"M4 XGBoost gain importance, averaged over the seed ensemble.",78,3,feature;gain;share
+vix_control,vix_control.csv,tab:vix_control,,4,4,model;uses_block;max_abs_difference;identical
+vix_dm_lags,vix_dm_lags.csv,tab:vix_dm_lags,,5,4,comparison;hac_lag;dm_stat;dm_pvalue
+vix_fold_scores,vix_fold_scores.csv,tab:vix_fold_scores,,12,7,validation_year;variant;n_rows;r2;rmse;mae;skill_vs_persistence
+vix_predictions,vix_predictions.csv,tab:vix_predictions,,502,13,target_date;actual;M0_persistence__with_vix;M1_smoother__with_vix;M2_ols_lags__with_vix;M3_arx__with_vix;M0_persistence__without_vix;M1_smoother__without_vix;M2_ols_lags__without_vix;M3_arx__without_vix;M4_xgboost__with_vix;M4_xgboost__without_vix;M4_xgboost__without_vix_retuned
+vix_seed_scores,vix_seed_scores.csv,tab:vix_seed_scores,,80,6,variant;seed;r2;rmse;mae;skill_vs_persistence
+vix_significance,vix_significance.csv,tab:vix_significance,,3,10,test;statistic;n;delta_r2;ci_low;ci_high;stat_value;p_value;significant_at_5pct;question
+vix_test_metrics,vix_test_metrics.csv,tab:vix_test_metrics,,3,8,model;variant;n_features;tuning;r2;rmse;mae;skill_vs_persistence

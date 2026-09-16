@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from xgboost import XGBRegressor
+from xgboost import DMatrix, XGBRegressor
 
 from volume_forecast import weights as w
 from volume_forecast.features import TARGET, TARGET_DATE
@@ -155,6 +155,59 @@ class BoostedLogVolume(LogTargetForecaster):
             verbose=False,
         )
         return int(model.best_iteration) + 1
+
+    def _matrix(self, frame: pd.DataFrame) -> DMatrix:
+        return DMatrix(
+            frame[self.columns].to_numpy(dtype=float), feature_names=list(self.columns)
+        )
+
+    def margin(self, frame: pd.DataFrame) -> np.ndarray:
+        """The ensemble margin, which is exactly what ``shap_values`` decomposes.
+
+        This is the boosters' own output before ``_to_log`` and before the
+        anchor offset, so it stays the right reference for the additivity check
+        whatever objective or anchor is configured.
+        """
+        if not self.models:
+            raise RuntimeError(f"{self.name} is not fitted")
+        matrix = self._matrix(frame)
+        return np.mean(
+            [np.asarray(m.get_booster().predict(matrix, output_margin=True),
+                        dtype=float) for m in self.models],
+            axis=0,
+        )
+
+    def shap_values(self, frame: pd.DataFrame) -> np.ndarray:
+        """Exact TreeSHAP contributions, averaged over the seed ensemble.
+
+        Returns an ``(n_rows, n_columns + 1)`` array whose last column is the
+        base value; every row sums to the model's margin for that row.
+
+        Averaging across seeds is exact rather than an approximation: the
+        ensemble margin is the mean of the individual margins, and SHAP is
+        additive, so the mean of the per-booster contributions decomposes it.
+
+        The margin is the model's own output scale. For ``squarederror`` that is
+        log volume minus the anchor, so the contributions read directly as log
+        points. For the raw-scale objectives ``_to_log`` is non-linear, so the
+        contributions explain the margin rather than the log forecast.
+        """
+        if not self.models:
+            raise RuntimeError(f"{self.name} is not fitted")
+        matrix = self._matrix(frame)
+        total = np.zeros((len(frame), len(self.columns) + 1))
+        for model in self.models:
+            booster = model.get_booster()
+            booster.feature_names = list(self.columns)
+            total += np.asarray(booster.predict(matrix, pred_contribs=True), dtype=float)
+        return total / len(self.models)
+
+    def shap_table(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """``shap_values`` as a named frame, indexed like ``frame``."""
+        values = self.shap_values(frame)
+        return pd.DataFrame(
+            values, index=frame.index, columns=[*self.columns, "base_value"]
+        )
 
     def feature_importance(self, kind: str = "gain") -> pd.DataFrame:
         if not self.models:

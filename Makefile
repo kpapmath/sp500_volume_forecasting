@@ -3,7 +3,7 @@ VENV := .venv
 PY := $(VENV)/bin/python
 
 .PHONY: all setup setup-tune setup-dev download-vix explore features cv tune test \
-        plots unit unit-all lint transcripts \
+        plots ablation unit unit-all lint transcripts \
         docker-build mlflow-up mlflow-down tune-docker pipeline-docker docker-down \
         clean distclean
 
@@ -44,6 +44,11 @@ test:
 
 plots:
 	$(PY) scripts/06_plots.py
+
+# VIX feature-block ablation. Needs stage 3's selected_params.json.
+# make ablation ARGS="--n-seeds 100 --skip-retune"
+ablation:
+	$(PY) scripts/07_vix_ablation.py $(ARGS)
 
 # --- unit tests -----------------------------------------------------------
 # `unit` skips the one test that starts a Ray cluster; `unit-all` includes it.
