@@ -1,0 +1,7 @@
+objective,anchor,median_best_iteration,n_estimators,per_fold
+squarederror,none,351.0,386,69;634;213;616;392;310
+squarederror,log_v_ewm20,310.5,341,79;270;351;646;391;191
+raw_squarederror,none,349.0,383,55;487;348;529;350;332
+raw_squarederror,log_v_ewm20,223.5,245,216;399;164;690;199;231
+tweedie,none,219.5,241,77;249;188;267;433;190
+tweedie,log_v_ewm20,265.5,292,77;649;193;411;164;338

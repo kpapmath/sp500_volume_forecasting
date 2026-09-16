@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/export_ai_transcripts.py\" --quiet 2>/dev/null || true",
+            "timeout": 60,
+            "statusMessage": "Exporting AI transcript",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/export_ai_transcripts.py\" --quiet 2>/dev/null || true",
+            "timeout": 60,
+            "statusMessage": "Exporting AI transcript"
+          }
+        ]
+      }
+    ]
+  }
+}

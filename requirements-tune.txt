@@ -1,0 +1,6 @@
+# Hyperparameter tuning stack, kept separate from the modelling requirements so
+# the core pipeline stays installable without Ray.
+-r requirements.txt
+ray[tune]>=2.43,<3
+optuna>=4.0
+mlflow>=2.18,<3
