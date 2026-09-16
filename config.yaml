@@ -1,4 +1,4 @@
-seed: 42
+noseed: 42
 version: v3-objective-anchor-recency
 
 paths:

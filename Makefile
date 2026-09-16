@@ -2,7 +2,7 @@ PYTHON ?= python3
 VENV := .venv
 PY := $(VENV)/bin/python
 
-.PHONY: all setup download-vix explore features cv test clean distclean
+.PHONY: all setup download-vix explore features cv test transcripts clean distclean
 
 all: explore features cv test
 
@@ -25,6 +25,9 @@ cv:
 
 test:
 	$(PY) scripts/04_fit_and_test.py
+
+transcripts:
+	$(PYTHON) scripts/export_ai_transcripts.py
 
 clean:
 	rm -rf artifacts/*.parquet artifacts/*.json results/*.csv
