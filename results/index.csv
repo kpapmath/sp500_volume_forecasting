@@ -1,0 +1,17 @@
+table_id,file,label,caption,n_rows,n_columns,columns
+data_summary,data_summary.csv,tab:data_summary,S&P 500 traded volume by calendar year over the raw sample.,19,6,year;n_days;mean;median;min;max
+feature_matrix,feature_matrix.csv,tab:feature_matrix,Shape of the version-3 feature matrix and of the chronological split.,5,4,quantity;value;start;end
+feature_groups,feature_groups.csv,tab:feature_groups,Every version-3 predictor and the group it belongs to.,78,2,group;feature
+feature_group_counts,feature_group_counts.csv,tab:feature_group_counts,Number of version-3 predictors in each feature group.,6,2,group;n_features
+cv_folds,cv_folds.csv,tab:cv_folds,Expanding-window cross-validation folds inside the training period.,6,7,validation_year;fit_rows;validation_rows;fit_start;fit_end;validation_start;validation_end
+cv_fold_scores,cv_fold_scores.csv,tab:cv_fold_scores,Raw-scale R-squared and skill of every candidate configuration on every fold.,852,25,model;family;stage;config;validation_year;r2;skill;halflife;lam;selected;max_lag;p;use_exog;max_depth;min_child_weight;subsample;colsample_bytree;reg_lambda;reg_alpha;gamma;learning_rate;n_estimators;objective;anchor;recency_halflife
+cv_config_scores,cv_config_scores.csv,tab:cv_config_scores,Fold-averaged cross-validation score of every candidate configuration.,142,28,model;family;stage;config;complexity;mean_r2;sd_r2;se_r2;mean_skill;n_folds;halflife;lam;selected;max_lag;p;use_exog;max_depth;min_child_weight;subsample;colsample_bytree;reg_lambda;reg_alpha;gamma;learning_rate;n_estimators;objective;anchor;recency_halflife
+cv_selected,cv_selected.csv,tab:cv_selected,Configuration chosen for each model by the one-standard-error rule.,5,10,model;family;stage;config;complexity;mean_r2;sd_r2;se_r2;mean_skill;n_folds
+selected_params,selected_params.csv,tab:selected_params,"Selected hyperparameters of each model, one row per parameter.",18,3,model;parameter;value
+m5_early_stopping,m5_early_stopping.csv,tab:m5_early_stopping,Tree count set by early stopping for each M5 objective-anchor pair.,6,5,objective;anchor;median_best_iteration;n_estimators;per_fold
+test_metrics,test_metrics.csv,tab:test_metrics,"Out-of-sample accuracy on the 2017-2018 test period, raw volume scale.",5,10,model;family;r2;rmse;mae;mape;r2_log;skill_vs_persistence;dm_stat_vs_persistence;dm_pvalue_vs_persistence
+test_metrics_by_year,test_metrics_by_year.csv,tab:test_metrics_by_year,Out-of-sample accuracy split by calendar year of the test period.,10,5,model;period;n;r2;skill_vs_persistence
+predictions,predictions.csv,tab:predictions,Per-session realised volume and each model's forecast over the test period.,502,7,target_date;actual;M0_persistence;M1_smoother;M2_ols_lags;M4a_arx;M5_xgboost
+dm_tests,dm_tests.csv,tab:dm_tests,Diebold-Mariano tests of equal squared-error accuracy between model pairs.,10,4,model_a;model_b;dm_stat;dm_pvalue
+m4a_coefficients,m4a_coefficients.csv,tab:m4a_coefficients,Fitted M4a AR(p)-X coefficients with HAC standard errors.,20,5,term;coefficient;std_error;t_stat;p_value
+m5_feature_importance,m5_feature_importance.csv,tab:m5_feature_importance,"M5 XGBoost gain importance, averaged over the seed ensemble.",78,3,feature;gain;share

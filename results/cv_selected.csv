@@ -1,0 +1,6 @@
+model,family,stage,config,complexity,mean_r2,sd_r2,se_r2,mean_skill,n_folds
+M5_xgboost,boosting,hyperparameters,max_depth=2|min_child_weight=10|subsample=0.79|colsample_bytree=0.63|reg_lambda=0.46|reg_alpha=0.1|gamma=0.1|learning_rate=0.1|n_estimators=386|objective=squarederror|anchor=none|recency_halflife=0,2.0,0.531206270518577,0.10808124768422299,0.04412398459828539,0.49994027931345036,6
+M5_xgboost,boosting,switches,max_depth=2|min_child_weight=10|subsample=0.79|colsample_bytree=0.63|reg_lambda=0.46|reg_alpha=0.1|gamma=0.1|learning_rate=0.1|n_estimators=386|objective=squarederror|anchor=none|recency_halflife=0,0.0,0.531206270518577,0.10808124768422299,0.04412398459828539,0.49994027931345036,6
+M4a_arx,timeseries,single,p=3|use_exog=True,4.0,0.46334130394301026,0.09696832102726796,0.03958715128853321,0.4261616631057861,6
+M1_smoother,smoother,single,halflife=20|lam=0.65,0.35,0.257587347744681,0.10965609449841911,0.04476691311792342,0.21295826244334318,6
+M2_ols_lags,linear,single,max_lag=3,3.0,0.22469996783657775,0.13209217115570937,0.05392640305797835,0.18090873677444005,6

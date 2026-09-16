@@ -1,0 +1,43 @@
+seed: 42
+version: v3-objective-anchor-recency
+
+paths:
+  raw_csv: data/Assignments_Analyst_EN_Data.csv
+  vix_csv: data/vix_daily.csv
+  artifacts: artifacts
+  results: results
+
+split:
+  train_end: "2016-12-31"
+  test_start: "2017-01-01"
+  test_end: "2018-12-31"
+  cv_validation_years: [2011, 2012, 2013, 2014, 2015, 2016]
+
+features:
+  include_vix: true
+  include_fomc: true
+  volume_lags: [1, 2, 3, 4, 5, 10]
+  rolling_windows: [5, 22, 66]
+  ewma_halflives: [5, 20]
+  realized_vol_windows: [5, 22]
+
+models:
+  m1_halflives: [5, 20]
+  m2_max_lags: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  m4a_orders: [1, 2, 3, 5, 8, 10]
+  m5:
+    n_iter: 60
+    n_seeds: 5
+    n_jobs: 4
+    anchors: [none, log_v_ewm20]
+    objectives: [squarederror, raw_squarederror, tweedie]
+    recency_halflives: [0, 8, 4]
+    reference:
+      max_depth: 2
+      min_child_weight: 10
+      subsample: 0.79
+      colsample_bytree: 0.63
+      reg_lambda: 0.46
+      reg_alpha: 0.1
+      gamma: 0.1
+      learning_rate: 0.1

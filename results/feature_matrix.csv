@@ -1,0 +1,6 @@
+quantity,value,start,end
+raw sessions,4779,2000-01-03,2018-12-31
+complete feature rows,4713,2000-04-06,2018-12-31
+predictors,78,,
+training rows,4211,2000-04-06,2016-12-30
+test rows,502,2017-01-03,2018-12-31

@@ -1,0 +1,21 @@
+{
+  "file": "vix_daily.csv",
+  "source": "Yahoo Finance via yfinance",
+  "ticker": "^VIX",
+  "interval": "1d",
+  "requested_range": [
+    "1999-12-01",
+    "2018-12-31"
+  ],
+  "first_date": "1999-12-01",
+  "last_date": "2018-12-31",
+  "rows": 4801,
+  "columns": [
+    "Open",
+    "High",
+    "Low",
+    "Close"
+  ],
+  "downloaded_at_utc": "2026-09-15T09:44:46+00:00",
+  "sha256": "853d89c67161deaf9bca506804a54e6b2532596433ffc0fcae46e3c7fd2fc50d"
+}
