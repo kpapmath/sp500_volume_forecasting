@@ -2,7 +2,8 @@ PYTHON ?= python3
 VENV := .venv
 PY := $(VENV)/bin/python
 
-.PHONY: all setup setup-tune download-vix explore features cv tune test transcripts \
+.PHONY: all setup setup-tune setup-dev download-vix explore features cv tune test \
+        unit unit-all lint transcripts \
         docker-build mlflow-up mlflow-down tune-docker pipeline-docker docker-down \
         clean distclean
 
@@ -17,6 +18,11 @@ setup-tune:
 	$(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -r requirements-tune.txt
+
+setup-dev:
+	$(PYTHON) -m venv $(VENV)
+	$(PY) -m pip install --upgrade pip
+	$(PY) -m pip install -r requirements-dev.txt
 
 download-vix:
 	$(PY) scripts/00_download_vix.py
@@ -35,6 +41,18 @@ tune:
 
 test:
 	$(PY) scripts/04_fit_and_test.py
+
+# --- unit tests -----------------------------------------------------------
+# `unit` skips the one test that starts a Ray cluster; `unit-all` includes it.
+# Ray-dependent tests are skipped automatically when Ray is not installed.
+unit:
+	$(PY) -m pytest -m "not slow"
+
+unit-all:
+	$(PY) -m pytest
+
+lint:
+	$(PY) -m ruff check src scripts tests
 
 # --- containerised tuning -------------------------------------------------
 # Everything below needs only Docker; no local Python environment.
@@ -66,4 +84,4 @@ clean:
 	rm -rf artifacts/*.parquet artifacts/*.json artifacts/ray_results results/*.csv
 
 distclean: clean
-	rm -rf $(VENV) .ruff_cache **/__pycache__
+	rm -rf $(VENV) .ruff_cache .pytest_cache **/__pycache__

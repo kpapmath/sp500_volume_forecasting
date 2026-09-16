@@ -26,7 +26,8 @@
       "attachment": 71,
       "atis-latch": 23,
       "last-prompt": 22,
-      "ai-title": 22
+      "ai-title": 22,
+      "cost-state": 1
     }
   },
   "messages": [

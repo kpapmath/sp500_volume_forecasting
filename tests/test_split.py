@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+
 import pandas as pd
 import pytest
 
@@ -69,7 +71,7 @@ class TestTrainTestSplit:
 
     def test_split_is_frozen(self, spanning_frame, cfg):
         split = train_test_split(spanning_frame, cfg)
-        with pytest.raises(Exception):
+        with pytest.raises(FrozenInstanceError):
             split.train = spanning_frame  # type: ignore[misc]
 
     def test_repr_reports_row_counts_and_spans(self, cfg):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 from typing import Any
 
@@ -27,6 +28,7 @@ from volume_forecast.tune_ray import (
     run_folds,
     switch_complexity,
 )
+
 
 def needs_ray():
     """Ray is an optional extra (requirements-tune.txt), so gate on it."""
@@ -358,7 +360,7 @@ class TestTrialFrames:
 
 class TestSearchSpec:
     def test_it_is_immutable(self, spec):
-        with pytest.raises(Exception):
+        with pytest.raises(FrozenInstanceError):
             spec.model = "other"  # type: ignore[misc]
 
     def test_the_stage_defaults_to_ray(self, spec):
@@ -648,8 +650,15 @@ class TestTuneModelEndToEnd:
             "search_alg": "random", "asha": False, "cpus_per_trial": 1,
             "mlflow_tracking_uri": None, "verbose": 0, "max_concurrent_trials": 2,
         }
-        ray.init(num_cpus=2, include_dashboard=False, ignore_reinit_error=True,
-                 log_to_driver=False, configure_logging=False)
+        # Ray trials run in separate processes that do not inherit pytest's
+        # sys.path, so the package has to be put on theirs explicitly.
+        from conftest import SRC
+
+        ray.init(
+            num_cpus=2, include_dashboard=False, ignore_reinit_error=True,
+            log_to_driver=False, configure_logging=False,
+            runtime_env={"env_vars": {"PYTHONPATH": str(SRC)}},
+        )
         try:
             import tempfile
 

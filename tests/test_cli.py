@@ -7,10 +7,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
-
 from conftest import make_prices, make_vix
-from volume_forecast import PROJECT_ROOT, load_config
-from volume_forecast import cli
+
+from volume_forecast import PROJECT_ROOT, cli, load_config
 
 
 class TestLoadConfig:

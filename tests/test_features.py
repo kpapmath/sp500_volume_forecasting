@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-
 from conftest import make_prices, make_vix
+
 from volume_forecast.features import (
     PERSISTENCE,
     TARGET,

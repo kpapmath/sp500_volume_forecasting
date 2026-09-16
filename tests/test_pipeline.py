@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-
 from conftest import make_prices, make_vix
+
 from volume_forecast import PROJECT_ROOT, load_config
 from volume_forecast.evaluate import by_period, diebold_mariano, metric_table
 from volume_forecast.features import TARGET_DATE, build_from_config, feature_columns

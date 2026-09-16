@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-
 from conftest import make_prices, make_vix
+
 from volume_forecast import PROJECT_ROOT
 from volume_forecast.data import (
     REQUIRED_COLUMNS,

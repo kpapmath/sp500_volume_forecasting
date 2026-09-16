@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+
 import numpy as np
 import pytest
 
@@ -54,7 +56,7 @@ class TestLogInverterFit:
 
     def test_inverter_is_immutable(self):
         inverter = LogInverter.fit(np.array([0.1]))
-        with pytest.raises(Exception):
+        with pytest.raises(FrozenInstanceError):
             inverter.factor = 2.0  # type: ignore[misc]
 
 
