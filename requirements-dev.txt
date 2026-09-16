@@ -1,0 +1,6 @@
+# Test and lint stack. The unit tests exercise the modelling code, so they
+# need the full pipeline requirements; the Ray-specific tests skip themselves
+# when Ray is absent, and are covered by requirements-tune.txt.
+-r requirements.txt
+pytest>=8.0
+ruff>=0.6
