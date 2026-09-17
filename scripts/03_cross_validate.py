@@ -1,4 +1,20 @@
 #!/usr/bin/env python3
+"""Stage 3: choose each model's configuration by expanding-window cross-validation.
+
+One tuning function per model, all of them going through `tuning.cross_validate`
+so that every configuration is scored on the same folds and selected by the same
+one-standard-error rule.
+
+M4 is the exception and is searched in three passes: an early-stopping probe
+fixes the tree budget, a first grid settles the three modelling switches
+(objective, anchor, recency decay), and a random search then tunes the ordinary
+hyperparameters with those switches held fixed. Searching all of it at once
+would need an order of magnitude more fits to cover the space as well.
+
+The chosen configurations are written to `artifacts/selected_params.json`, which
+is the only thing stage 4 needs from this one.
+"""
+
 from __future__ import annotations
 
 import json
@@ -23,18 +39,28 @@ from volume_forecast.tuning import cross_validate, random_search_grid  # noqa: E
 
 log = logging.getLogger("cv")
 
+# How aggressive each recency half-life is, for the complexity tie-break.
+# 0 means no decay and is the simplest; 4 years is the strongest.
 HALFLIFE_COMPLEXITY = {0: 0, 8: 1, 4: 2}
 
 
 def _halflife(value: float | int) -> float | None:
+    """`0` is the grid's spelling of "no decay"; the model wants `None`."""
     return float(value) if value else None
 
 
 def _anchor(value: str) -> str | None:
+    """Likewise `"none"` for the absent anchor, which keeps the grid labels readable."""
     return None if value == "none" else value
 
 
 def switch_complexity(p: dict[str, Any]) -> float:
+    """Count how far an M4 configuration departs from the plainest one.
+
+    Each switch away from the default costs a point, so the one-SE rule falls
+    back on plain squared error with no anchor and no decay unless a departure
+    actually earns its place.
+    """
     return (
         (p.get("anchor", "none") != "none")
         + (p.get("objective", "squarederror") != "squarederror")
@@ -43,6 +69,10 @@ def switch_complexity(p: dict[str, Any]) -> float:
 
 
 def tune_smoother(folds: list, halflives: list[int]) -> tuple[dict[str, Any], list]:
+    """M1: sweep the EWMA half-life and the blend weight exhaustively.
+
+    Complexity is `1 - lam`, so a tie is broken towards persistence.
+    """
     grid = [
         {"halflife": halflife, "lam": round(float(lam), 2)}
         for halflife in halflives
@@ -57,6 +87,7 @@ def tune_smoother(folds: list, halflives: list[int]) -> tuple[dict[str, Any], li
 
 
 def tune_ols_lags(folds: list, frame: pd.DataFrame, lags: list[int]) -> tuple[dict, list]:
+    """M2: choose how many volume lags to regress on; fewer lags is simpler."""
     grid = [{"max_lag": lag} for lag in lags]
     selected, fold_table, config_table = cross_validate(
         "M2_ols_lags", "linear",
@@ -67,6 +98,11 @@ def tune_ols_lags(folds: list, frame: pd.DataFrame, lags: list[int]) -> tuple[di
 
 
 def tune_arx(folds: list, orders: list[int]) -> tuple[dict[str, Any], list]:
+    """M3: autoregressive order crossed with whether the calendar block is used.
+
+    Carrying the exogenous block counts as one point of complexity, so the
+    calendar has to pay for itself against a pure AR of the same order.
+    """
     grid = [{"p": p, "use_exog": use} for p in orders for use in (True, False)]
     selected, fold_table, config_table = cross_validate(
         "M3_arx", "timeseries",
@@ -79,6 +115,11 @@ def tune_arx(folds: list, orders: list[int]) -> tuple[dict[str, Any], list]:
 def tune_boosting(
     columns: list[str], folds: list, seed: int, mcfg: dict[str, Any]
 ) -> tuple[dict[str, Any], list, pd.DataFrame]:
+    """M4 in three passes: tree-count probe, then switches, then hyperparameters.
+
+    Returns the winning configuration, the four CV tables the two passes
+    produced, and the probe's own results.
+    """
     objectives = list(mcfg["objectives"])
     anchors = list(mcfg["anchors"])
     halflives = [int(h) for h in mcfg["recency_halflives"]]
@@ -86,14 +127,23 @@ def tune_boosting(
     n_jobs = int(mcfg.get("n_jobs", 4))
 
     def make(p: dict[str, Any]) -> BoostedLogVolume:
+        """One candidate; used unchanged by both search passes."""
+        # The switches are constructor arguments rather than XGBoost
+        # hyperparameters, so they are separated out here.
         params = {k: v for k, v in p.items()
                   if k not in ("objective", "anchor", "recency_halflife")}
         return BoostedLogVolume(
+            # A single seed during the search: the full ensemble is five times
+            # the cost for a distinction the one-SE band would absorb anyway.
             columns, params=params, seeds=(seed,), objective=p["objective"],
             anchor=_anchor(p["anchor"]), recency_halflife=_halflife(p["recency_halflife"]),
             n_jobs=n_jobs,
         )
 
+    # --- pass 1: how many trees does each objective/anchor pair want? -----
+    # Early stopping answers this far more cheaply than adding `n_estimators`
+    # to the grid, and the answer genuinely differs by pair — a raw-scale
+    # objective converges on a different schedule from a log-scale one.
     trees: dict[tuple[str, str], int] = {}
     probe_rows: list[dict[str, Any]] = []
     for objective in objectives:
@@ -103,6 +153,9 @@ def tune_boosting(
                 anchor=_anchor(anchor), n_jobs=n_jobs,
             )
             best = [probe.best_iteration(fit, val) for _, fit, val in folds]
+            # Median over the folds so one late-stopping year cannot set the
+            # budget; the 10% margin leaves room for the stronger regularisation
+            # the next pass may pick.
             trees[(objective, anchor)] = int(np.median(best) * 1.1)
             probe_rows.append({
                 "objective": objective, "anchor": anchor,
@@ -113,6 +166,9 @@ def tune_boosting(
             log.info("early stopping (%s, anchor=%s): %d trees, folds %s",
                      objective, anchor, trees[(objective, anchor)], best)
 
+    # --- pass 2: the three modelling switches, at the reference tree shape ---
+    # A full product, not a sample: 18 combinations, and each one is a genuinely
+    # different model rather than a different setting of the same one.
     stage_a = [
         {**reference, "n_estimators": trees[(objective, anchor)],
          "objective": objective, "anchor": anchor, "recency_halflife": hl}
@@ -125,6 +181,10 @@ def tune_boosting(
     chosen = switches.params
     n_estimators = int(chosen["n_estimators"])
 
+    # --- pass 3: ordinary hyperparameters, switches now fixed ---------------
+    # Tuples are sampled uniformly; the callables draw from a continuous range.
+    # `reg_lambda` is drawn log-uniformly because it spans two decades and what
+    # matters is its order of magnitude.
     space: dict[str, Any] = {
         "max_depth": (2, 3, 4, 5, 6),
         "min_child_weight": (1, 5, 10, 20, 50),
@@ -140,6 +200,8 @@ def tune_boosting(
         {**draw, "n_estimators": n_estimators, **fixed}
         for draw in random_search_grid(space, n_iter=int(mcfg["n_iter"]), seed=seed)
     ]
+    # Depth is the complexity measure now: with the switches settled, tree depth
+    # is what decides how much the model can memorise.
     selected, folds_b, configs_b = cross_validate(
         "M4_xgboost", "boosting", make, stage_b, folds,
         stage="hyperparameters", complexity_of=lambda p: p["max_depth"],
@@ -152,6 +214,7 @@ def tune_boosting(
 
 
 def main() -> int:
+    """Tune M1-M4, write the CV tables, and save the chosen configurations."""
     args = cli.base_parser("Expanding-window cross-validation of M0-M4.").parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
@@ -170,6 +233,11 @@ def main() -> int:
     selected: dict[str, dict[str, Any]] = {}
 
     def collect(staged: list[pd.DataFrame]) -> None:
+        """Sort each returned table into the per-fold or per-config pile.
+
+        Told apart by their columns rather than by position, so a tuner that
+        returns two tables and one that returns four are handled identically.
+        """
         for table in staged:
             (fold_tables if "validation_year" in table.columns else config_tables).append(table)
 
@@ -190,6 +258,7 @@ def main() -> int:
     results.write(tables, "cv_config_scores.csv", config_scores)
     results.write(tables, "m4_early_stopping.csv", probes)
 
+    # M0 is absent from all of this: persistence has nothing to tune.
     chosen = config_scores[config_scores["selected"]]
     keep = ["model", "family", "stage", "config", "complexity", "mean_r2", "sd_r2",
             "se_r2", "mean_skill", "n_folds"]
@@ -200,9 +269,13 @@ def main() -> int:
         {"model": model, "parameter": key, "value": value}
         for model, params in selected.items() for key, value in params.items()
     ]
+    # Listed anyway, so the table covers the whole ladder and a reader is not
+    # left wondering whether M0 was forgotten.
     params_rows.append({"model": "M0_persistence", "parameter": "none", "value": ""})
     results.write(tables, "selected_params.csv", pd.DataFrame(params_rows))
 
+    # The hand-off to stage 4. `default=str` catches any numpy scalar that
+    # survived the grid, which json cannot serialise on its own.
     (artifacts / "selected_params.json").write_text(
         json.dumps(selected, indent=2, default=str)
     )

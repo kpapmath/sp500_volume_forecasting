@@ -23,6 +23,8 @@ from scipy import stats
 from volume_forecast.evaluate import diebold_mariano, mae, r2, rmse, skill_score
 from volume_forecast.models.boosting import boosting_from_selected
 
+# Variant keys and the column prefix that defines the block. Named constants
+# because they are also the suffixes of the prediction columns the tables key on.
 WITH = "with_vix"
 WITHOUT = "without_vix"
 BLOCK_PREFIX = "vix_"
@@ -46,6 +48,8 @@ def fit_predict(
     frame: pd.DataFrame, *, seeds: Sequence[int], n_jobs: int = 4,
 ) -> np.ndarray:
     """Fit one boosted model and return its raw-scale forecasts for ``frame``."""
+    # Rebuilt from the selected parameters each call so the two variants differ
+    # in their column list and in nothing else.
     model = boosting_from_selected(list(columns), dict(params), seeds=seeds, n_jobs=n_jobs)
     model.fit(train)
     return model.predict(frame)
@@ -56,6 +60,9 @@ def seed_sweep(
     test: pd.DataFrame, *, seeds: Sequence[int], n_jobs: int = 4,
 ) -> np.ndarray:
     """One single-seed model per seed; returns an (n_seeds, n_rows) forecast array."""
+    # One seed per fit, deliberately unlike the shipped ensemble: the sweep is
+    # measuring the seed-to-seed spread, which averaging would hide. Running the
+    # same seeds for both variants is what makes the comparison paired.
     return np.vstack([
         fit_predict(columns, params, train, test, seeds=(seed,), n_jobs=n_jobs)
         for seed in seeds
@@ -64,6 +71,8 @@ def seed_sweep(
 
 def metrics(actual: np.ndarray, predicted: np.ndarray,
             reference: np.ndarray) -> dict[str, float]:
+    """The ablation's metric row — `evaluate.metric_table` minus the log-scale
+    and percentage figures, which add nothing to a with/without comparison."""
     return {
         "r2": r2(actual, predicted),
         "rmse": rmse(actual, predicted),
@@ -82,6 +91,8 @@ def paired_t(delta: np.ndarray) -> dict[str, float]:
     the test period is for.
     """
     values = np.asarray(delta, dtype=float)
+    # A fold that failed to score should shrink the sample, not turn the whole
+    # test into nan.
     values = values[np.isfinite(values)]
     n = values.size
     if n < 2:
@@ -130,6 +141,9 @@ def control_table(
     for name in models:
         a = predictions[f"{name}__{WITH}"].to_numpy(dtype=float)
         b = predictions[f"{name}__{WITHOUT}"].to_numpy(dtype=float)
+        # These should be bit-identical. `max_abs_difference` is reported as
+        # well as the equality flag so a near-miss is visible rather than just
+        # failing the check — it would mean the two runs differ somewhere else.
         rows.append({
             "model": name,
             "uses_block": False,

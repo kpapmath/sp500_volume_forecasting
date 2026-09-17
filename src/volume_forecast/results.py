@@ -1,3 +1,16 @@
+"""Writing a result table and keeping the machine-readable index in step.
+
+Every CSV under `results/tables/` goes out through `write`, which also refreshes
+`index.csv` — a manifest listing each table's LaTeX label, caption, shape and
+columns. The point is that the tables stay self-describing: a reader picking up
+`cv_config_scores.csv` on its own can find out what it is, and a write-up can
+pull a table in with its caption already attached.
+
+The captions live here rather than in the stage that produces each table so the
+whole set reads as one document and the report order is defined in one place.
+`plots.CAPTIONS` mirrors this for the figures.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,6 +19,9 @@ import pandas as pd
 
 TABLE_INDEX = "index.csv"
 
+# filename -> (label, caption), in report order. The order is load-bearing:
+# `_update_index` sorts the manifest by it, so a table's position in this dict
+# is its position in the index however the stages happen to run.
 CAPTIONS: dict[str, tuple[str, str]] = {
     "data_summary.csv": (
         "tab:data_summary",
@@ -101,32 +117,129 @@ CAPTIONS: dict[str, tuple[str, str]] = {
         "tab:m4_feature_importance",
         "M4 XGBoost gain importance, averaged over the seed ensemble.",
     ),
+    "m4_shap_summary.csv": (
+        "tab:m4_shap_summary",
+        "M4 features ranked by mean absolute TreeSHAP contribution over the test "
+        "period, in log points.",
+    ),
+    "m4_shap_by_group.csv": (
+        "tab:m4_shap_by_group",
+        "M4 SHAP contributions rolled up to the five feature groups.",
+    ),
+    "m4_shap_vs_gain.csv": (
+        "tab:m4_shap_vs_gain",
+        "M4 SHAP ranking against XGBoost's own split-gain ranking, feature by feature.",
+    ),
+    "m4_shap_session.csv": (
+        "tab:m4_shap_session",
+        "SHAP breakdown of the single test-period forecast the features moved "
+        "furthest, from the base value to the model margin.",
+    ),
+    "m4_shap_values.csv": (
+        "tab:m4_shap_values",
+        "Per-session TreeSHAP contribution of every M4 feature over the test "
+        "period, with the base value.",
+    ),
+    "residual_summary.csv": (
+        "tab:residual_summary",
+        "Shape of each model's test-period residual distribution, with a "
+        "HAC unbiasedness test, Durbin-Watson and lag-1 autocorrelation.",
+    ),
+    "residual_acf.csv": (
+        "tab:residual_acf",
+        "Autocorrelation and partial autocorrelation of each model's residuals to "
+        "lag 40, with the autocorrelation of their squares and absolute values.",
+    ),
+    "residual_ljung_box.csv": (
+        "tab:residual_ljung_box",
+        "Ljung-Box tests at six lags on the residuals and on their squares; the "
+        "latter is the McLeod-Li test for ARCH effects.",
+    ),
+    "residual_arch_lm.csv": (
+        "tab:residual_arch_lm",
+        "Engle ARCH-LM tests for conditional heteroscedasticity at four lag orders.",
+    ),
+    "residual_heteroscedasticity.csv": (
+        "tab:residual_heteroscedasticity",
+        "Breusch-Pagan, White and tercile-variance-ratio tests of whether the "
+        "residual variance depends on the size of the forecast.",
+    ),
+    "residual_variance_profile.csv": (
+        "tab:residual_variance_profile",
+        "Residual spread within each quintile of the forecast, which is the shape "
+        "behind the heteroscedasticity tests.",
+    ),
+    "residual_normality.csv": (
+        "tab:residual_normality",
+        "Jarque-Bera, Shapiro-Wilk, D'Agostino and Anderson-Darling normality "
+        "tests on each model's standardised residuals.",
+    ),
+    "residual_stationarity.csv": (
+        "tab:residual_stationarity",
+        "ADF and KPSS tests on each model's residuals, whose null hypotheses are "
+        "opposites.",
+    ),
+    "residual_by_year.csv": (
+        "tab:residual_by_year",
+        "Residual mean, spread and worst miss within each year of the test period.",
+    ),
+    "residual_extremes.csv": (
+        "tab:residual_extremes",
+        "The ten largest log-scale misses per model, with their dates.",
+    ),
+    "residual_verdicts.csv": (
+        "tab:residual_verdicts",
+        "Which residual diagnostics each model passes, with the number of lags at "
+        "which each portmanteau test rejects.",
+    ),
+    "residuals.csv": (
+        "tab:residuals",
+        "Per-session forecast error of every model on both the raw and the log "
+        "scale, over the test period.",
+    ),
 }
 
 
 def write(directory: Path, filename: str, frame: pd.DataFrame) -> Path:
+    """Write a result table and update the caption index alongside it.
+
+    The single entry point for every table, so no CSV can reach `results/` with
+    no manifest entry.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / filename
+    # index=False throughout: every table carries its keys as real columns, so
+    # a pandas index would only add an unnamed column to parse around.
     frame.to_csv(path, index=False)
     _update_index(directory, filename, frame)
     return path
 
 
 def _update_index(directory: Path, filename: str, frame: pd.DataFrame) -> None:
+    """Insert or replace this table's row in `index.csv`, in report order."""
     path = directory / TABLE_INDEX
+    # An uncaptioned table still gets an entry — with a derived label and an
+    # empty caption — rather than being left out of the manifest entirely.
     label, caption = CAPTIONS.get(filename, (f"tab:{Path(filename).stem}", ""))
     row = {
         "table_id": Path(filename).stem,
         "file": filename,
         "label": label,
         "caption": caption,
+        # Shape and column list let a reader check they have the table they
+        # think they have without opening a 200k-row CSV.
         "n_rows": len(frame),
         "n_columns": frame.shape[1],
         "columns": ";".join(str(c) for c in frame.columns),
     }
+    # Read-modify-write rather than append: stages get re-run, and the index has
+    # to end up with one row per table either way.
     existing = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=list(row))
     existing = existing[existing["file"] != filename]
     updated = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
+    # Sorting by CAPTIONS position keeps the manifest in report order no matter
+    # which stage wrote last. Anything uncaptioned sorts to the end, then
+    # alphabetically among itself.
     order = list(CAPTIONS)
     updated["_rank"] = updated["file"].apply(
         lambda f: order.index(f) if f in order else len(order)

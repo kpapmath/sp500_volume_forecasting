@@ -1,0 +1,11 @@
+model,scale,mean,sd,excess_kurtosis,unbiased,lb_rejects,lb_lags,mcleod_rejects,arch_rejects,arch_orders,uncorrelated,no_arch,no_volatility_clustering,homoscedastic,normal,n_passed,n_checks
+M0_persistence,raw,1537788.844621514,608482882.500649,11.870099463264195,True,6,6,6,4,4,False,False,False,False,False,1,6
+M0_persistence,log,0.0005057568358736222,0.16430381339999053,7.58087225223016,True,6,6,6,4,4,False,False,False,False,False,1,6
+M1_smoother,raw,25370545.435043283,535513158.39656657,8.495022167458266,True,6,6,6,4,4,False,False,False,False,False,1,6
+M1_smoother,log,5.955964527136144e-05,0.14495681231806865,7.123107095810775,True,6,6,6,4,4,False,False,False,False,False,1,6
+M2_ols_lags,raw,-2105011.9077899,537367534.898581,7.835431458286099,True,5,6,6,4,4,False,False,False,False,False,1,6
+M2_ols_lags,log,-0.005956422139070877,0.14754792662675553,6.872912711277685,True,4,6,6,4,4,False,False,False,False,False,1,6
+M3_arx,raw,-1081075.410407813,403474451.2942643,4.443066223205891,True,3,6,6,4,4,False,False,False,False,False,1,6
+M3_arx,log,-0.0017882369149916655,0.10725521566062565,2.714085713828802,True,4,6,6,4,4,False,False,False,False,False,1,6
+M4_xgboost,raw,13060532.000308933,373622542.49358124,4.918393693865549,True,6,6,4,3,4,False,False,False,False,False,1,6
+M4_xgboost,log,-0.0012244052675610228,0.09745929445526687,2.9108752699124842,True,6,6,4,4,4,False,False,False,False,False,1,6

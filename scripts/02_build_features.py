@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+"""Stage 2: build the feature matrix and freeze it for the stages that follow.
+
+The matrix is written once to `artifacts/features.parquet` and read by stages 3,
+4 and 7, so all of them are guaranteed to be working from identical rows. The
+three tables written alongside it document the result: what the matrix contains,
+how the predictors are grouped, and where the cross-validation folds fall.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -23,6 +31,7 @@ log = logging.getLogger("features")
 
 
 def main() -> int:
+    """Build the matrix, document it in three tables, and cache it as parquet."""
     args = cli.base_parser("Build the version-3 feature matrix.").parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
@@ -37,8 +46,12 @@ def main() -> int:
     columns = feature_columns(frame)
     groups = feature_groups(columns)
     split = train_test_split(frame, cfg)
+    # `Split.__repr__` spells out the date span of each side — the cheapest
+    # place to catch a boundary that has drifted.
     log.info("%s", split)
 
+    # Row counts with their date ranges: the difference between the raw sessions
+    # and the complete feature rows is the warm-up the longest window costs.
     shape = pd.DataFrame([
         {"quantity": "raw sessions", "value": len(prices),
          "start": str(prices.index.min().date()), "end": str(prices.index.max().date())},
@@ -65,9 +78,12 @@ def main() -> int:
         .rename(columns={"size": "n_features"})
         .sort_values("n_features", ascending=False)
     )
+    # A total row, so the table can be read on its own without summing it.
     counts.loc[len(counts)] = {"group": "total", "n_features": len(columns)}
     results.write(tables, "feature_group_counts.csv", counts)
 
+    # The folds are materialised here purely to document them; stage 3 rebuilds
+    # them from the same config, so the two cannot disagree.
     folds = pd.DataFrame([
         {"validation_year": year, "fit_rows": len(fit), "validation_rows": len(val),
          "fit_start": str(fit[TARGET_DATE].min().date()),
@@ -80,6 +96,8 @@ def main() -> int:
     ])
     results.write(tables, "cv_folds.csv", folds)
 
+    # Parquet, not CSV: it round-trips the datetime and float dtypes exactly,
+    # which a re-parsed CSV would not.
     path = artifacts / "features.parquet"
     frame.to_parquet(path)
     for name, members in groups.items():

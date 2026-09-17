@@ -5,6 +5,10 @@ Same folds and same one-standard-error selection rule as script 03; the grid is
 replaced by an adaptive search and every trial is recorded in MLflow.
 
     python3 scripts/05_ray_tune.py --models M4_xgboost --promote
+
+An optional stage. `make all` does not run it, and its output lands in
+`tune_*.csv` and `selected_params_ray.json` rather than overwriting stage 3's —
+only `--promote` moves a result into the file stage 4 reads.
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ ALL_MODELS = ("M1_smoother", "M2_ols_lags", "M3_arx", "M4_xgboost")
 
 
 def parse_args() -> Any:
+    """The base flags plus the four this stage adds."""
     parser = cli.base_parser("Ray Tune search over M1-M4, logged to MLflow.")
     parser.add_argument(
         "--models", nargs="+", default=list(ALL_MODELS), choices=list(ALL_MODELS),
@@ -49,8 +54,15 @@ def parse_args() -> Any:
 
 
 def _tuning_config(cfg: dict[str, Any], args: Any) -> dict[str, Any]:
+    """Merge the `tuning:` config block with the command-line overrides.
+
+    Precedence runs flag, then environment, then config — the usual order, and
+    the one the Docker setup depends on, since it supplies the tracking URI
+    through the environment.
+    """
     import os
 
+    # Copied so the overrides below cannot leak back into the parsed config.
     tcfg = dict(cfg.get("tuning", {}))
     uri = args.mlflow_uri or os.environ.get("MLFLOW_TRACKING_URI") or tcfg.get(
         "mlflow_tracking_uri"
@@ -64,10 +76,13 @@ def _tuning_config(cfg: dict[str, Any], args: Any) -> dict[str, Any]:
 
 
 def _init_ray(tcfg: dict[str, Any]) -> None:
+    """Attach to a Ray cluster if one is configured, otherwise start a local one."""
     import os
 
     import ray
 
+    # Re-running inside one process — a notebook, a test — must not try to start
+    # a second runtime.
     if ray.is_initialized():
         return
     address = os.environ.get("RAY_ADDRESS") or tcfg.get("ray_address")
@@ -75,6 +90,9 @@ def _init_ray(tcfg: dict[str, Any]) -> None:
         log.info("connecting to Ray cluster at %s", address)
         ray.init(address=str(address), ignore_reinit_error=True)
         return
+    # Local runtime: null in the config means "use every core". The dashboard
+    # is off and worker logs are kept out of the driver so the stage's own
+    # logging stays readable.
     num_cpus = tcfg.get("num_cpus")
     ray.init(
         num_cpus=int(num_cpus) if num_cpus else None,
@@ -114,6 +132,7 @@ def _log_summary_run(
 
 
 def main() -> int:
+    """Run the configured searches, write the tune tables, optionally promote."""
     args = parse_args()
     cfg = cli.setup(args)
     artifacts = cli.artifacts_dir(cfg)
@@ -135,6 +154,7 @@ def main() -> int:
     storage = str(cli.resolve(tcfg.get("storage_path", "artifacts/ray_results")))
     Path(storage).mkdir(parents=True, exist_ok=True)
 
+    # Built in ladder order so the tables come out in the same order as stage 3's.
     specs: list[tune_ray.SearchSpec] = []
     if "M1_smoother" in args.models:
         specs.append(tune_ray.smoother_spec(mcfg, num_samples))
@@ -145,6 +165,9 @@ def main() -> int:
     if "M4_xgboost" in args.models:
         m4cfg = mcfg["m4"]
         n_jobs = int(tcfg.get("cpus_per_trial", m4cfg.get("n_jobs", 4)))
+        # The tree budget is probed once, up front, and then held fixed for
+        # every trial — exactly as in stage 3, so the two searches stay
+        # comparable rather than differing in what they searched over.
         trees, probes = tune_ray.early_stopping_probe(columns, folds, m4cfg, seed, n_jobs)
         results.write(tables, "tune_early_stopping.csv", probes)
         specs.append(
@@ -179,11 +202,15 @@ def main() -> int:
     )
     results.write(tables, "tune_selected.csv", chosen)
 
+    # Always written under its own name, so a search can be inspected without
+    # disturbing what stage 4 would fit.
     (artifacts / "selected_params_ray.json").write_text(
         json.dumps(selected, indent=2, default=str)
     )
     if args.promote:
         target = artifacts / "selected_params.json"
+        # Merged, not replaced: tuning M4 alone must leave stage 3's choices for
+        # M1-M3 in place.
         merged = json.loads(target.read_text()) if target.exists() else {}
         merged.update(selected)
         target.write_text(json.dumps(merged, indent=2, default=str))

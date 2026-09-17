@@ -33,8 +33,13 @@ Factory = Callable[[dict[str, Any], pd.DataFrame], Forecaster]
 
 METRIC = "mean_r2"
 MODE = "max"
+# The "time" axis ASHA prunes along. Folds, not epochs: a trial's progress here
+# is how many validation years it has been scored on.
 FOLD_ATTR = "folds_done"
 
+# Recency decay ranked by how aggressive it is — no decay is the simplest, a
+# four-year half-life the strongest. Mirrors the ordering script 03 uses so the
+# two searches penalise the same switch identically.
 HALFLIFE_COMPLEXITY = {0: 0, 8: 1, 4: 2}
 
 
@@ -97,10 +102,15 @@ class SearchSpec:
 
 
 def _anchor(value: str | None) -> str | None:
+    """Map the sampled `"none"` sentinel onto a real `None`.
+
+    Search spaces and JSON both need a string; the model constructor wants None.
+    """
     return None if value in ("none", None) else str(value)
 
 
 def _halflife(value: float | int | None) -> float | None:
+    """Same idea for recency decay, where `0` is the "no decay" spelling."""
     return float(value) if value else None
 
 
@@ -114,6 +124,13 @@ def switch_complexity(p: dict[str, Any]) -> float:
 
 
 def smoother_spec(mcfg: dict[str, Any], num_samples: int) -> SearchSpec:
+    """M1 search space: EWMA half-life and the blend weight.
+
+    Complexity is `1 - lam`, so ties break towards leaning on today's volume —
+    the closer the blend sits to plain persistence, the simpler it is.
+    """
+    # Imported inside each spec so the module can be imported, and the rest of
+    # the pipeline run, without Ray installed.
     from ray import tune
 
     return SearchSpec(
@@ -132,6 +149,11 @@ def smoother_spec(mcfg: dict[str, Any], num_samples: int) -> SearchSpec:
 
 
 def ols_spec(mcfg: dict[str, Any], num_samples: int) -> SearchSpec:
+    """M2 search space: how many volume lags to regress on.
+
+    The lag count is itself the complexity measure, so the one-SE rule prefers
+    the shortest specification that scores competitively.
+    """
     from ray import tune
 
     lags = [int(v) for v in mcfg["m2_max_lags"]]
@@ -149,6 +171,11 @@ def ols_spec(mcfg: dict[str, Any], num_samples: int) -> SearchSpec:
 
 
 def arx_spec(mcfg: dict[str, Any], num_samples: int) -> SearchSpec:
+    """M3 search space: autoregressive order, and whether to include the calendar.
+
+    Two dimensions, one of them binary, hence the `2 * len(orders)` cap on the
+    sample count — the space is finite and small.
+    """
     from ray import tune
 
     orders = [int(v) for v in mcfg["m3_orders"]]
@@ -183,8 +210,11 @@ def boosting_spec(
     columns = list(columns)
 
     def factory(p: dict[str, Any], _frame: pd.DataFrame) -> BoostedLogVolume:
+        """Build one M4 candidate from a sampled configuration."""
         objective = str(p["objective"])
         anchor = str(p["anchor"])
+        # The three switches are constructor arguments, not XGBoost
+        # hyperparameters, so they are filtered out of what is passed through.
         params = {
             k: v
             for k, v in p.items()
@@ -194,6 +224,9 @@ def boosting_spec(
         return BoostedLogVolume(
             columns,
             params=params,
+            # One seed per trial: the search compares hundreds of candidates,
+            # and a five-seed ensemble each time would cost five times as much
+            # for a comparison the one-SE rule already treats as noisy.
             seeds=(seed,),
             objective=objective,
             anchor=_anchor(anchor),
@@ -215,6 +248,7 @@ def boosting_spec(
         "learning_rate": tune.choice([0.02, 0.05, 0.1]),
     }
     def finalize(p: dict[str, Any]) -> dict[str, Any]:
+        """Add the tree budget back into the winning configuration."""
         # The trial never sampled n_estimators, so record the probe's budget for
         # the chosen (objective, anchor) pair; script 04 refits from this alone.
         return {**p, "n_estimators": int(trees[(str(p["objective"]), str(p["anchor"]))])}
@@ -248,6 +282,9 @@ def early_stopping_probe(
                 anchor=_anchor(anchor), n_jobs=n_jobs,
             )
             best = [probe.best_iteration(fit, val) for _, fit, val in folds]
+            # Median rather than mean, so one fold that stopped very late does
+            # not set the budget; the 10% margin leaves the search a little room
+            # above it, since regularisation is being tuned at the same time.
             trees[(str(objective), str(anchor))] = int(np.median(best) * 1.1)
             rows.append({
                 "objective": objective, "anchor": anchor,
@@ -321,8 +358,17 @@ def _search_algorithm(name: str, seed: int) -> Any:
 
 
 def _scheduler(tcfg: dict[str, Any], n_folds: int) -> Any:
+    """ASHA, or a plain FIFO queue when early stopping is switched off.
+
+    ASHA halves the field at each rung, so a weak candidate is dropped after a
+    couple of folds. `grace_period` is the floor on that: with chronological
+    folds the first year or two is a noisy read, and a configuration that suits
+    later regimes should not be killed on it.
+    """
     from ray.tune.schedulers import ASHAScheduler, FIFOScheduler
 
+    # FIFO scores every trial on every fold — slower, but the only way to get a
+    # complete, comparable grid when that is what is wanted.
     if not tcfg.get("asha", True):
         return FIFOScheduler()
     return ASHAScheduler(
@@ -334,6 +380,11 @@ def _scheduler(tcfg: dict[str, Any], n_folds: int) -> Any:
 
 
 def _mlflow_callbacks(tcfg: dict[str, Any], experiment: str) -> list[Any]:
+    """MLflow logging for the run, or nothing when no tracking URI is set.
+
+    Logging is optional by design: the search has to work on a machine with no
+    tracking server, and an unreachable URI should not cost a tuning run.
+    """
     uri = tcfg.get("mlflow_tracking_uri")
     if not uri:
         return []
@@ -374,6 +425,8 @@ def _trial_frames(
             years = [int(y) for y in history["validation_year"]]
         else:  # a trial that errored before its first report
             scores, skills, years = [], [], []
+        # The completeness test, and the reason `zip(..., strict=False)` below
+        # is right: a pruned trial legitimately has fewer scores than folds.
         complete = len(scores) == n_folds
 
         candidate = CandidateResult(
@@ -418,6 +471,8 @@ def tune_model(
         lambda config, factory=spec.factory, folds=folds: run_folds(config, factory, folds),
         folds=list(folds),
     )
+    # More than one CPU per trial only helps because XGBoost itself threads;
+    # Ray uses this to decide how many trials can run side by side.
     resources = {"cpu": float(tcfg.get("cpus_per_trial", 1))}
     experiment = f"{tcfg.get('mlflow_experiment', 'volume_forecast')}"
 
@@ -430,6 +485,8 @@ def tune_model(
             num_samples=spec.num_samples,
             search_alg=_search_algorithm(str(tcfg.get("search_alg", "optuna")), seed),
             scheduler=_scheduler(tcfg, n_folds),
+            # 0 in the config means "let Ray size it from the cluster", which
+            # the API spells as None.
             max_concurrent_trials=int(tcfg.get("max_concurrent_trials", 0)) or None,
         ),
         run_config=tune.RunConfig(

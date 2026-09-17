@@ -2,17 +2,25 @@ PYTHON ?= python3
 VENV := .venv
 PY := $(VENV)/bin/python
 
-.PHONY: all setup setup-tune setup-dev download-vix explore features cv tune test \
-        plots ablation unit unit-all lint transcripts \
+.PHONY: all setup setup-lock setup-tune setup-dev download-vix explore features cv tune test \
+        plots residuals ablation unit unit-all lint transcripts \
         docker-build mlflow-up mlflow-down tune-docker pipeline-docker docker-down \
         clean distclean
 
-all: explore features cv test plots
+all: explore features cv test plots residuals
 
 setup:
 	$(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -r requirements.txt
+
+# The pinned stack the committed results were produced on. Prefer this over
+# `setup` when the point is to reproduce the numbers rather than just run the
+# code: M4's selected configuration depends on the XGBoost build.
+setup-lock:
+	$(PYTHON) -m venv $(VENV)
+	$(PY) -m pip install --upgrade pip
+	$(PY) -m pip install -r requirements.lock
 
 setup-tune:
 	$(PYTHON) -m venv $(VENV)
@@ -44,6 +52,10 @@ test:
 
 plots:
 	$(PY) scripts/06_plots.py
+
+# Residual diagnostics for every model. Needs stage 4's predictions.csv.
+residuals:
+	$(PY) scripts/08_residual_analysis.py
 
 # VIX feature-block ablation. Needs stage 3's selected_params.json.
 # make ablation ARGS="--n-seeds 100 --skip-retune"

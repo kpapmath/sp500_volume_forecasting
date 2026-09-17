@@ -67,12 +67,14 @@ def current_model_name(match: re.Match[str]) -> str:
 
 
 def redact(text: str) -> str:
+    """Strip credentials and rewrite legacy model names. Applied to every export."""
     for pattern, placeholder in REDACTIONS:
         text = pattern.sub(placeholder, text)
     return LEGACY_MODEL_NAME.sub(current_model_name, text)
 
 
 def claude_projects_dir() -> Path:
+    """Where Claude Code keeps its session logs, honouring `CLAUDE_CONFIG_DIR`."""
     config_home = os.environ.get("CLAUDE_CONFIG_DIR")
     base = Path(config_home) if config_home else Path.home() / ".claude"
     return base / "projects"
@@ -96,11 +98,21 @@ def read_jsonl(path: Path) -> Iterator[dict[str, Any]]:
 
 
 def belongs_to_project(entries: list[dict[str, Any]], project_root: Path) -> bool:
+    """Whether any entry ran in this project's directory.
+
+    Matched on the recorded `cwd` rather than the log's directory name: the
+    directory is a slug of the path and two projects can collide in it.
+    """
     root = str(project_root)
     return any(entry.get("cwd") == root for entry in entries)
 
 
 def text_of(block: Any) -> str:
+    """Pull the text out of a content block of any shape, recursing into lists.
+
+    The session log holds several block layouts, and a new one should degrade to
+    an empty string rather than break the export.
+    """
     if isinstance(block, str):
         return block
     if isinstance(block, dict):
@@ -156,6 +168,13 @@ def normalise_content(content: Any, max_chars: int) -> list[dict[str, Any]]:
 def normalise_session(
     entries: list[dict[str, Any]], session_id: str, max_chars: int
 ) -> dict[str, Any]:
+    """Turn a raw session log into the documented transcript schema.
+
+    Conversation content becomes `messages`; everything else — mode switches,
+    file snapshots, title updates — is tallied by type under
+    `counts.non_message_entries` rather than dropped silently, so the export can
+    be reconciled against the log it came from.
+    """
     messages: list[dict[str, Any]] = []
     tool_calls = 0
     models: set[str] = set()
@@ -204,6 +223,8 @@ def normalise_session(
             }
         messages.append(record)
 
+    # Sorted rather than taken in file order: the log is append-ordered by
+    # arrival, which is not quite the same thing.
     timestamps.sort()
     return {
         "schema_version": SCHEMA_VERSION,
@@ -227,6 +248,10 @@ def normalise_session(
 
 
 def first_prompt(session: dict[str, Any]) -> str:
+    """The opening user text, collapsed to one line, for the manifest.
+
+    Enough to recognise a session by in `index.json` without opening it.
+    """
     for message in session["messages"]:
         if message["role"] != "user":
             continue
@@ -237,6 +262,12 @@ def first_prompt(session: dict[str, Any]) -> str:
 
 
 def render_markdown(session: dict[str, Any]) -> str:
+    """Render one normalised session as readable Markdown.
+
+    A lossy view of the JSON, by design: thinking goes in a collapsed block and
+    tool payloads are clipped, so a long session stays readable. The normalised
+    JSON remains the complete record.
+    """
     lines = [
         f"# Claude Code session `{session['session_id']}`",
         "",
@@ -271,6 +302,8 @@ def render_markdown(session: dict[str, Any]) -> str:
                 body.append(f"**{label}**")
                 body.extend(["```", block["text"][:4000], "```", ""])
 
+        # A message whose blocks were all empty — bookkeeping with no content —
+        # gets no heading rather than an empty section.
         if not body:
             continue
 
@@ -284,6 +317,7 @@ def render_markdown(session: dict[str, Any]) -> str:
 
 
 def export(out_dir: Path, max_chars: int, quiet: bool) -> int:
+    """Mirror every session belonging to this project, and write the manifest."""
     projects_dir = claude_projects_dir()
     if not projects_dir.is_dir():
         print(f"No Claude Code project logs found at {projects_dir}", file=sys.stderr)
@@ -298,11 +332,15 @@ def export(out_dir: Path, max_chars: int, quiet: bool) -> int:
     manifest: list[dict[str, Any]] = []
     for log_path in sorted(projects_dir.glob("*/*.jsonl")):
         entries = list(read_jsonl(log_path))
+        # Every log under ~/.claude/projects is considered, and those from other
+        # projects are filtered out here rather than by guessing at the slug.
         if not entries or not belongs_to_project(entries, PROJECT_ROOT):
             continue
 
         session_id = log_path.stem
         session = normalise_session(entries, session_id, max_chars)
+        # A session that was opened and abandoned has bookkeeping entries but no
+        # conversation; exporting it would add three empty files.
         if session["counts"]["messages"] == 0:
             continue
 
@@ -342,6 +380,8 @@ def export(out_dir: Path, max_chars: int, quiet: bool) -> int:
             }
         )
 
+    # Chronological, with a session that has no timestamps sorting first rather
+    # than raising on the comparison.
     manifest.sort(key=lambda item: item["started_at"] or "")
     index = {
         "schema_version": SCHEMA_VERSION,
@@ -365,6 +405,9 @@ def export(out_dir: Path, max_chars: int, quiet: bool) -> int:
 
 
 def main() -> int:
+    """Parse the flags and run the export."""
+    # This script stands alone — no `cli` import — so that a Claude Code hook can
+    # run it without the project's virtualenv on the path.
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument(

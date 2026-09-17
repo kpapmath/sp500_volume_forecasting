@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does the VIX block earn its place? An ablation of M4, with M0-M3 as control.
 
-Four experiments, in increasing order of how much they let the no-VIX model
+Five experiments, in increasing order of how much they let the no-VIX model
 defend itself:
 
 1. control      - M0-M3 never read a vix_ column, so their forecasts must be
@@ -12,8 +12,15 @@ defend itself:
                   feature effect from ensemble randomisation.
 3. test period  - the shipped 5-seed ensemble, both variants, scored on
                   2017-2018 and compared with a Diebold-Mariano test.
-4. re-tuned     - M4 re-selected from scratch without the block, in case the
+4. cv folds     - the same comparison inside the training period, paired by
+                  validation year, which asks whether the gap is consistent
+                  rather than a property of 2017-2018.
+5. re-tuned     - M4 re-selected from scratch without the block, in case the
                   borrowed hyperparameters were handicapping it.
+
+The verdict reported at the end is the Diebold-Mariano one: the other tests ask
+whether the gap is reliable, only that one asks whether it is a forecasting
+improvement on data the models never saw.
 """
 
 from __future__ import annotations
@@ -52,6 +59,11 @@ def load_cv_script():
 
 
 def control_models(frame: pd.DataFrame, selected: dict[str, Any]) -> list:
+    """M0-M3 at their selected configurations, for the control experiment.
+
+    Deliberately a near-copy of `build_ladder` in stage 4 minus M4: the point is
+    to reproduce exactly the models that are supposed to be unaffected.
+    """
     smoother = selected.get("M1_smoother", {"halflife": 20, "lam": 0.65})
     ols = selected.get("M2_ols_lags", {"max_lag": 3})
     arx = selected.get("M3_arx", {"p": 3, "use_exog": True})
@@ -64,7 +76,10 @@ def control_models(frame: pd.DataFrame, selected: dict[str, Any]) -> list:
 
 
 def main() -> int:
+    """Run the five experiments, write seven tables and two figures."""
     parser = cli.base_parser("Ablate the VIX feature block and test its contribution.")
+    # 40 seeds is enough for the paired t-test to resolve a difference well
+    # below the effect being looked for; the sweep is the stage's main cost.
     parser.add_argument("--n-seeds", type=int, default=40,
                         help="seeds in the paired sweep (default 40)")
     parser.add_argument("--skip-retune", action="store_true",
@@ -104,6 +119,9 @@ def main() -> int:
     predictions = pd.DataFrame({"target_date": split.test[TARGET_DATE].to_numpy(),
                                 "actual": actual})
     for variant, cols in variants.items():
+        # The frames are physically narrowed rather than the models simply being
+        # told to ignore the block: if a control model did read a `vix_` column,
+        # this would raise instead of quietly proving the point.
         usable = [c for c in cols]
         sub_train = split.train[usable + ["y", "v_next", "v_today", TARGET_DATE]]
         sub_test = split.test[usable + ["y", "v_next", "v_today", TARGET_DATE]]
@@ -112,6 +130,9 @@ def main() -> int:
             predictions[f"{model.name}__{variant}"] = model.predict(sub_test)
     control = ablation.control_table(predictions, CONTROL_MODELS)
     results.write(tables, "vix_control.csv", control)
+    # A hard stop: if the models that cannot see the block still moved, then
+    # something other than the block differs between the two runs, and every
+    # measurement below would be attributing that difference to the VIX.
     if not control["identical"].all():
         log.error("control models moved under the ablation; the harness is wrong")
         return 1
@@ -132,6 +153,8 @@ def main() -> int:
     sweep = pd.DataFrame(sweep_rows)
     results.write(tables, "vix_seed_scores.csv", sweep)
 
+    # Pivoting on seed is what makes the test paired: each difference compares
+    # two fits that shared a subsampling draw, cancelling the ensemble noise.
     wide = sweep.pivot(index="seed", columns="variant", values="r2")
     delta = (wide[ablation.WITH] - wide[ablation.WITHOUT]).to_numpy()
     seed_test = ablation.paired_t(delta)
@@ -147,6 +170,8 @@ def main() -> int:
             cols, m4_params, split.train, split.test,
             seeds=ensemble_seeds, n_jobs=n_jobs,
         )
+        # The shipped ensemble this time, not one seed per fit: this is the
+        # comparison between the two models as they would actually be used.
         ensemble[variant] = forecast
         predictions[f"M4_xgboost__{variant}"] = forecast
         test_rows.append({
@@ -195,6 +220,8 @@ def main() -> int:
     fold_test = ablation.paired_t(fold_delta)
 
     # -- 5. re-tuned without the block --------------------------------------
+    # The fairest version of the question: the no-VIX model has been wearing
+    # hyperparameters chosen with the block present, so give it its own search.
     retuned: dict[str, Any] = {}
     if not args.skip_retune:
         cv = load_cv_script()
@@ -250,6 +277,9 @@ def main() -> int:
     ])
     results.write(tables, "vix_significance.csv", summary)
 
+    # Phrased in terms of forecast accuracy, not of the R-squared gap: a
+    # difference can be perfectly repeatable across seeds and still be too small
+    # to count as a better forecast.
     verdict = "SIGNIFICANT" if bool(dm["dm_pvalue"] < 0.05) else "NOT significant"
     log.info("verdict: the VIX block changes M4 test R-squared by %+.4f, which is "
              "%s as a forecast improvement (DM p = %.3f)",
@@ -258,10 +288,12 @@ def main() -> int:
     # -- figures ------------------------------------------------------------
     out = cli.plots_dir(cfg)
     plots.apply_style()
-    plots.save(plots.vix_ablation(sweep, summary), out / "12_vix_ablation.png")
+    plots.save(plots.vix_ablation(sweep, summary), out / "16_vix_ablation.png")
     plots.save(
-        plots.vix_by_period(folds, test_metrics), out / "13_vix_by_period.png"
+        plots.vix_by_period(folds, test_metrics), out / "17_vix_by_period.png"
     )
+    # No filename list, so the index picks up the figures stage 6 rendered as
+    # well as these two, whichever stage ran last.
     plots.write_index(out)
 
     log.info("wrote 7 ablation tables to %s and 2 figures to %s", tables, out)

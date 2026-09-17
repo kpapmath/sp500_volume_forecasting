@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+"""Stage 1: validate the raw data and tabulate what the series looks like.
+
+Produces the four descriptive tables the first three figures are built from.
+The point is not description for its own sake — each table answers a modelling
+question posed later. The autocorrelation table says the lags are worth
+building on; the event and weekday profiles say the calendar block is worth
+including; the yearly summary says the level drifts enough that a model has to
+handle regime change.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -16,6 +26,8 @@ from volume_forecast.data import describe_by_year, load_prices  # noqa: E402
 
 log = logging.getLogger("explore")
 
+# The events worth tabulating: frequent enough for the mean to mean something,
+# and plausibly connected to volume. A subset of what `build_calendar` produces.
 EVENT_FLAGS = (
     "is_half_day",
     "is_triple_witching",
@@ -31,6 +43,13 @@ EVENT_FLAGS = (
 
 
 def event_profile(prices: pd.DataFrame) -> pd.DataFrame:
+    """Average volume on each event day, relative to the trailing 20-session mean.
+
+    Relative rather than absolute because volume trebles and halves across the
+    sample: an average share count would mostly report which decade an event
+    happened to fall in. Dividing by the trailing mean removes the level and
+    leaves the event effect.
+    """
     calendar = build_calendar(prices.index)
     volume = prices["Volume"].astype(float)
     relative = volume / volume.rolling(20).mean()
@@ -44,12 +63,16 @@ def event_profile(prices: pd.DataFrame) -> pd.DataFrame:
             "n_days": int(mask.sum()),
             "relative_volume": float(relative[mask].mean()),
         })
+    # The baseline row. It is not exactly 1.0 — the ratio of a value to a
+    # trailing mean is skewed — so the comparison for every event is against
+    # this number, not against one.
     rows.append({"event": "all days", "n_days": len(prices),
                  "relative_volume": float(relative.mean())})
     return pd.DataFrame(rows)
 
 
 def weekday_profile(prices: pd.DataFrame) -> pd.DataFrame:
+    """The same relative measure, split by day of the week."""
     volume = prices["Volume"].astype(float)
     relative = volume / volume.rolling(20).mean()
     names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
@@ -62,6 +85,12 @@ def weekday_profile(prices: pd.DataFrame) -> pd.DataFrame:
 
 
 def autocorrelation(prices: pd.DataFrame, max_lag: int = 40) -> pd.DataFrame:
+    """Autocorrelation of log volume out to `max_lag` sessions.
+
+    Two months of lags: far enough to show that the correlation decays slowly
+    rather than dying after a few days, which is the case for the moving-average
+    and EWMA features.
+    """
     log_volume = np.log(prices["Volume"].astype(float))
     return pd.DataFrame({
         "lag": range(1, max_lag + 1),
@@ -70,10 +99,13 @@ def autocorrelation(prices: pd.DataFrame, max_lag: int = 40) -> pd.DataFrame:
 
 
 def main() -> int:
+    """Write the four descriptive tables, logging the headline numbers."""
     args = cli.base_parser("Validate the raw data and tabulate descriptive statistics.")
     cfg = cli.setup(args.parse_args())
     tables = cli.tables_dir(cfg)
 
+    # `load_prices` validates as it loads, so this line is also the data check
+    # the stage exists to perform.
     prices = load_prices(cfg["paths"]["raw_csv"])
     log.info("validated %d sessions, %s to %s", len(prices),
              prices.index[0].date(), prices.index[-1].date())

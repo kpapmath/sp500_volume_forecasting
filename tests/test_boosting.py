@@ -456,3 +456,69 @@ class TestBoostingFromSelected:
         assert rebuilt.anchor == original.anchor
         assert rebuilt.recency_halflife == original.recency_halflife
         assert rebuilt.hyperparams["max_depth"] == 3
+
+
+class TestShapValues:
+    """TreeSHAP is exact, so these assert equalities rather than tendencies."""
+
+    def test_one_column_per_feature_plus_the_base(self, cols, train):
+        assert fitted(cols, train).shap_values(train).shape == (len(train), len(cols) + 1)
+
+    def test_contributions_sum_to_the_margin(self, cols, train):
+        model = fitted(cols, train)
+        total = model.shap_values(train).sum(axis=1)
+        assert total == pytest.approx(model.margin(train), abs=1e-4)
+
+    def test_the_ensemble_decomposition_is_the_mean_of_the_seeds(self, cols, train):
+        # The property that makes averaging across seeds exact rather than an
+        # approximation: SHAP is additive, so the mean of the decompositions
+        # decomposes the mean of the margins.
+        ensemble = BoostedLogVolume(cols, params=FAST, seeds=(0, 1, 2), n_jobs=1)
+        ensemble.fit(train)
+        singles = []
+        for seed in (0, 1, 2):
+            one = BoostedLogVolume(cols, params=FAST, seeds=(seed,), n_jobs=1)
+            singles.append(one.fit(train).shap_values(train))
+        assert ensemble.shap_values(train) == pytest.approx(
+            np.mean(singles, axis=0), abs=1e-5
+        )
+
+    def test_the_base_value_is_the_same_for_every_row(self, cols, train):
+        base = fitted(cols, train).shap_values(train)[:, -1]
+        assert base == pytest.approx(np.full(len(train), base[0]))
+
+    def test_an_unfitted_model_refuses(self, cols, train):
+        with pytest.raises(RuntimeError, match="not fitted"):
+            BoostedLogVolume(cols).shap_values(train)
+
+    def test_the_table_is_named_and_indexed_like_the_frame(self, cols, train):
+        table = fitted(cols, train).shap_table(train)
+        assert list(table.columns) == [*cols, "base_value"]
+        assert table.index.equals(train.index)
+
+    def test_the_table_carries_the_same_numbers_as_the_array(self, cols, train):
+        model = fitted(cols, train)
+        assert model.shap_table(train).to_numpy() == pytest.approx(
+            model.shap_values(train)
+        )
+
+
+class TestMargin:
+    def test_one_value_per_row(self, cols, train):
+        assert fitted(cols, train).margin(train).shape == (len(train),)
+
+    def test_an_unfitted_model_refuses(self, cols, train):
+        with pytest.raises(RuntimeError, match="not fitted"):
+            BoostedLogVolume(cols).margin(train)
+
+    def test_without_an_anchor_the_margin_is_the_log_prediction(self, cols, train):
+        # `_to_log` is the identity for `squarederror`, and with no anchor there
+        # is no offset to add back, so the two coincide.
+        model = fitted(cols, train)
+        assert model.margin(train) == pytest.approx(model._predict_log(train), abs=1e-5)
+
+    def test_an_anchor_offsets_the_log_prediction(self, cols, train):
+        model = fitted(cols, train, anchor=DEFAULT_ANCHOR)
+        assert model._predict_log(train) == pytest.approx(
+            model.margin(train) + train[DEFAULT_ANCHOR].to_numpy(), abs=1e-5
+        )

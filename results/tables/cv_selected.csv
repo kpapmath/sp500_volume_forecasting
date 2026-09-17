@@ -1,6 +1,6 @@
 model,family,stage,config,complexity,mean_r2,sd_r2,se_r2,mean_skill,n_folds
-M4_xgboost,boosting,hyperparameters,max_depth=2|min_child_weight=10|subsample=0.68|colsample_bytree=0.65|reg_lambda=1.44|reg_alpha=0.1|gamma=0.0|learning_rate=0.05|n_estimators=382|objective=squarederror|anchor=none|recency_halflife=0,2.0,0.5316756193722378,0.09806262382984282,0.04003389853693421,0.4995007957446747,6
-M4_xgboost,boosting,switches,max_depth=2|min_child_weight=10|subsample=0.79|colsample_bytree=0.63|reg_lambda=0.46|reg_alpha=0.1|gamma=0.1|learning_rate=0.1|n_estimators=382|objective=squarederror|anchor=none|recency_halflife=0,0.0,0.5271796950598678,0.11708412168009377,0.04779939251636121,0.4959461262745113,6
+M4_xgboost,boosting,hyperparameters,max_depth=2|min_child_weight=10|subsample=0.79|colsample_bytree=0.63|reg_lambda=0.46|reg_alpha=0.1|gamma=0.1|learning_rate=0.1|n_estimators=386|objective=squarederror|anchor=none|recency_halflife=0,2.0,0.531206270518577,0.10808124768422299,0.04412398459828539,0.49994027931345036,6
+M4_xgboost,boosting,switches,max_depth=2|min_child_weight=10|subsample=0.79|colsample_bytree=0.63|reg_lambda=0.46|reg_alpha=0.1|gamma=0.1|learning_rate=0.1|n_estimators=386|objective=squarederror|anchor=none|recency_halflife=0,0.0,0.531206270518577,0.10808124768422299,0.04412398459828539,0.49994027931345036,6
 M3_arx,timeseries,single,p=3|use_exog=True,4.0,0.46334130394300926,0.09696832102726764,0.03958715128853308,0.4261616631057852,6
 M1_smoother,smoother,single,halflife=20|lam=0.65,0.35,0.257587347744681,0.10965609449841911,0.04476691311792342,0.21295826244334318,6
 M2_ols_lags,linear,single,max_lag=3,3.0,0.22469996783657775,0.13209217115570937,0.05392640305797835,0.18090873677444005,6

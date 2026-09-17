@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Render the explanatory figures for the result tables into results/plots."""
+"""Stage 5: render the explanatory figures for the result tables.
+
+A thin driver. Every figure is a function in `volume_forecast.plots` that takes
+one or two result tables and returns a matplotlib figure; this stage only says
+which table feeds which figure, and where the output goes.
+
+Figures 16 and 17 are not built here — they belong to the optional VIX ablation
+in stage 7, which renders them itself. The caption index is rebuilt from
+whatever PNGs are on disk, so it covers both sets whichever stage ran last.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +26,11 @@ from volume_forecast.data import load_prices  # noqa: E402
 log = logging.getLogger("plots")
 
 def read(tables: Path, name: str, **kwargs) -> pd.DataFrame:
+    """Load a result table, with a message that names the stage to run.
+
+    A missing file here means an earlier stage has not run, which is a far more
+    useful thing to say than a bare `FileNotFoundError` on a CSV path.
+    """
     path = tables / name
     if not path.exists():
         raise FileNotFoundError(
@@ -26,6 +40,7 @@ def read(tables: Path, name: str, **kwargs) -> pd.DataFrame:
 
 
 def main() -> int:
+    """Render every figure and rewrite the caption index."""
     args = cli.base_parser("Render the result figures.").parse_args()
     cfg = cli.setup(args)
     # Helvetica has no semibold face; the 700 fallback is what we want anyway.
@@ -39,6 +54,8 @@ def main() -> int:
     predictions = read(tables, "predictions.csv", parse_dates=["target_date"])
     test_metrics = read(tables, "test_metrics.csv")
 
+    # Each entry is a thunk, so a table is only read when its figure is built
+    # and a failure points at the figure that needed it.
     figures = {
         "01_volume_history": lambda: plots.volume_history(prices, test_start=test_start),
         "02_log_volume_acf": lambda: plots.log_volume_acf(
@@ -67,15 +84,31 @@ def main() -> int:
         "11_m3_coefficients": lambda: plots.m3_coefficients(
             read(tables, "m3_coefficients.csv")
         ),
+        "12_m4_shap_beeswarm": lambda: plots.shap_beeswarm(
+            read(tables, "m4_shap_values.csv", parse_dates=["date"]),
+            read(tables, "m4_shap_summary.csv"),
+            cli.load_features(cfg),
+        ),
+        "13_m4_shap_by_group": lambda: plots.shap_by_group(
+            read(tables, "m4_shap_by_group.csv")
+        ),
+        "14_m4_shap_vs_gain": lambda: plots.shap_vs_gain(
+            read(tables, "m4_shap_vs_gain.csv")
+        ),
+        "15_m4_shap_waterfall": lambda: plots.shap_waterfall(
+            read(tables, "m4_shap_session.csv", parse_dates=["date", "target_date"])
+        ),
     }
 
     root = cli.resolve(cfg["paths"]["results"]).parent
-    for name in plots.CAPTIONS:
-        path = plots.save(figures[name.removesuffix(".png")](), out / name)
+    for name, build in figures.items():
+        path = plots.save(build(), out / f"{name}.png")
         log.info("wrote %s", path.relative_to(root))
 
-    plots.write_index(out, list(plots.CAPTIONS))
-    log.info("rendered %d figures into %s", len(plots.CAPTIONS), out)
+    # Indexed from the directory rather than from this stage's list, so the
+    # ablation's figures keep their entries when only stage 5 is re-run.
+    plots.write_index(out)
+    log.info("rendered %d figures into %s", len(figures), out)
     return 0
 
 

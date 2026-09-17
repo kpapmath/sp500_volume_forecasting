@@ -17,12 +17,17 @@ Everything needed is in the repository. No API keys, no downloads, no network.
 
 ```bash
 git clone <this repo> && cd Qminers_technical_assessment
-make setup          # creates .venv and installs requirements.txt
+make setup-lock     # creates .venv from requirements.lock (pinned)
 make all            # explore -> features -> cross-validate -> test -> plots
 ```
 
 Then compare `results/tables/test_metrics.csv` against
 [What you should see](#what-you-should-see) below.
+
+`make setup-lock` installs the exact stack the committed results were produced
+on, which is what makes them reproduce to the last digit. `make setup` uses
+`requirements.txt` and its lower bounds instead; everything still runs, but M4's
+score moves — see [Reproducibility](#reproducibility).
 
 If your default `python3` is not 3.12 or 3.13:
 
@@ -36,7 +41,7 @@ make setup PYTHON=python3.13
 
 | | |
 |---|---|
-| **Python** | 3.12 or 3.13. The local venv is built on 3.13; the Docker image pins 3.12. |
+| **Python** | 3.12 or 3.13. `requirements.lock` was built on 3.13.15; the Docker image pins 3.12. |
 | **Disk** | ~1 GB for the virtualenv, ~5 MB for the outputs. |
 | **CPU** | Any. Cross-validation is the only slow stage; it uses up to 4 threads (`models.m4.n_jobs` in `config.yaml`). |
 | **Network** | Not needed. Both input CSVs are committed. |
@@ -64,19 +69,25 @@ time.
 | 1 | `make explore` | 3s | Validates the raw data and tabulates descriptive statistics | `data_summary`, `event_profile`, `weekday_profile`, `log_volume_acf` |
 | 2 | `make features` | 1s | Builds the 78-predictor feature matrix and the CV folds | `feature_matrix`, `feature_groups`, `feature_group_counts`, `cv_folds`, `artifacts/features.parquet` |
 | 3 | `make cv` | **4m36s** | Expanding-window cross-validation of M0–M4 on 2011–2016 | `cv_fold_scores`, `cv_config_scores`, `cv_selected`, `selected_params`, `m4_early_stopping` |
-| 4 | `make test` | 9s | Refits the selected models on 2000–2016 and scores 2017–2018 once | `test_metrics`, `test_metrics_by_year`, `predictions`, `dm_tests`, `m3_coefficients`, `m4_feature_importance` |
-| 5 | `make plots` | 6s | Renders the 11 explanatory figures | `results/plots/*.png` + `results/plots/index.csv` |
+| 4 | `make test` | 9s | Refits the selected models on 2000–2016 and scores 2017–2018 once | `test_metrics`, `test_metrics_by_year`, `predictions`, `dm_tests`, `m3_coefficients`, `m4_feature_importance`, `m4_shap_*` |
+| 5 | `make plots` | 8s | Renders the 15 explanatory figures | `results/plots/*.png` + `results/plots/index.csv` |
+| 6 | `make residuals` | 4s | Tests whether what the models leave behind looks like noise | `residuals`, `residual_summary`, `residual_acf`, `residual_ljung_box`, `residual_arch_lm`, `residual_heteroscedasticity`, `residual_*` + figures 18-23 |
 
 Times are a measured end-to-end run on a 4-core Intel i5-7500 at 3.4 GHz —
 about five minutes in total, effectively all of it stage 3.
 
-Stage 3 needs stage 2, stage 4 needs stage 3, and stage 5 reads the tables
+Stage 3 needs stage 2, stage 4 needs stage 3, and stages 5 and 6 read the tables
 written by stages 1–4. Stage 1 is independent of the rest. Every script accepts
 `--config <path>` and `--quiet`.
 
 `results/tables/index.csv` and `results/plots/index.csv` list every output with a
 caption and a LaTeX label, so the tables and figures can be pulled straight into
-a write-up. For what the 78 predictors are and why, see
+a write-up. Nothing but the chart and its title is drawn on a figure: the prose
+that explains it is the `title` and `description` of its row in the figure
+index, and each PNG carries the same four fields in its own text chunks
+(`plots.read_metadata` reads them back).
+
+For what the 78 predictors are and why, see
 [`documents/explanatory_docs/features.md`](documents/explanatory_docs/features.md).
 
 ### The model ladder
@@ -101,16 +112,16 @@ back-transformed with a smearing correction, so every score in
 
 | Model | R² | RMSE | MAE | MAPE | Skill vs persistence |
 |---|---|---|---|---|---|
-| M4 XGBoost | **0.6509** | 3.640e8 | 2.558e8 | 7.03% | +64.1% |
+| M4 XGBoost | **0.6324** | 3.735e8 | 2.604e8 | 7.14% | +62.3% |
 | M3 AR(3)-X | 0.5718 | 4.031e8 | 2.827e8 | 7.82% | +56.0% |
 | M1 smoother | 0.2441 | 5.356e8 | 3.408e8 | 9.72% | +22.4% |
 | M2 OLS lags | 0.2405 | 5.368e8 | 3.483e8 | 10.01% | +22.0% |
 | M0 persistence | 0.0262 | 6.079e8 | 3.755e8 | 10.76% | — |
 
-M0–M3 reproduce exactly. **M4 depends on the XGBoost build** — on a current
-stack it lands at 0.632 rather than 0.651, for the reason set out under
-[Reproducibility](#reproducibility). Any M4 figure in the low-to-mid 0.6s that
-beats M3 is a successful replication.
+Install from `requirements.lock` and these reproduce exactly. M0–M3 reproduce on
+any reasonable stack; **M4 does not**, because it is the only model that depends
+on the XGBoost build — see [Reproducibility](#reproducibility). Any M4 figure in
+the low-to-mid 0.6s that beats M3 is a successful replication.
 
 `results/tables/selected_params.csv`, the configurations cross-validation chose:
 
@@ -119,7 +130,7 @@ beats M3 is a successful replication.
 | M1 | `halflife=20`, `lam=0.65` |
 | M2 | `max_lag=3` |
 | M3 | `p=3`, `use_exog=True` |
-| M4 | `max_depth=2`, `min_child_weight=10`, `subsample=0.68`, `colsample_bytree=0.65`, `reg_lambda=1.44`, `reg_alpha=0.1`, `gamma=0.0`, `learning_rate=0.05`, `n_estimators=382`, `objective=squarederror`, `anchor=none`, `recency_halflife=0` |
+| M4 | `max_depth=2`, `min_child_weight=10`, `subsample=0.79`, `colsample_bytree=0.63`, `reg_lambda=0.46`, `reg_alpha=0.1`, `gamma=0.1`, `learning_rate=0.1`, `n_estimators=386`, `objective=squarederror`, `anchor=none`, `recency_halflife=0` |
 
 And the shape of the problem, from `results/tables/feature_matrix.csv`:
 
@@ -135,6 +146,47 @@ The dates in that table are the sessions being *forecast*, so the first row is a
 decision made on 2000-04-05 about 2000-04-06. Sixty-six of the 4,779 sessions
 drop out: 65 to the warm-up of the longest rolling window, and the last one
 because it has no next-day target.
+
+---
+
+### Residual diagnostics
+
+`make residuals` asks the question the accuracy table cannot: does what the
+models leave behind look like noise? On the log scale, over 2017–2018:
+
+| Model | sd | skew | excess kurt. | lag-1 ACF | unbiased | Ljung-Box rejects | ARCH rejects |
+|---|---|---|---|---|---|---|---|
+| M0 persistence | 0.164 | −0.40 | 7.6 | −0.372 | p 0.90 | 6/6 | 4/4 |
+| M1 smoother | 0.145 | −0.69 | 7.1 | −0.228 | p 0.99 | 6/6 | 4/4 |
+| M2 OLS lags | 0.148 | −0.52 | 6.9 | −0.071 | p 0.29 | 4/6 | 4/4 |
+| M3 AR(3)-X | 0.107 | +0.53 | 2.7 | +0.037 | p 0.69 | 4/6 | 4/4 |
+| M4 XGBoost | 0.097 | +0.99 | 2.9 | +0.111 | p 0.82 | 6/6 | 4/4 |
+
+Four findings worth the space:
+
+**Every model is unbiased and none is clean.** No model's mean error is
+distinguishable from zero, and every model rejects Ljung-Box and ARCH-LM at
+essentially every lag. The errors are not white noise; they are uncorrelated on
+average and structured in their magnitude.
+
+**The baselines overshoot and correct.** M0's lag-1 autocorrelation is −0.37: a
+day it under-forecasts is followed by a day it over-forecasts. That mean
+reversion is most of what M1–M4 are extracting, and it is gone by M3.
+
+**The sign of the skew flips up the ladder.** M0–M2 are left-skewed, M3–M4
+right-skewed — the better models have stopped chasing spikes and now under-shoot
+them instead. M4's worst misses are +65% (2018-06-22), +54% (2018-12-26) and
++51% (2017-06-23): the Russell reconstitution twice, and the session after
+Christmas in a crash. The model knows those days are heavy and still not by
+enough.
+
+**Volatility clusters, so a prediction interval cannot be constant.** Squared
+residuals stay autocorrelated for weeks. Nothing here invalidates a point
+forecast — it is what would have to be modelled to put an honest interval around
+one.
+
+Figures 18–23 carry the plots: distribution, Q-Q, ACF/PACF, the clustering, the
+residual-versus-forecast fan, and a p-value scoreboard of every test.
 
 ---
 
@@ -154,35 +206,58 @@ wall-clock time, filesystem order or unseeded randomness.
 ### Different environment: M0–M3 yes, M4 no
 
 `requirements.txt` gives lower bounds only (`xgboost>=2.1`, …), so a fresh
-`make setup` may install a different library stack from the one that produced
-the committed CSVs. Re-running the whole pipeline here, on **xgboost 3.4.1 /
-numpy 2.x / Python 3.13**:
+`make setup` may install a different library stack from the one that produced the
+committed CSVs. **`requirements.lock` pins that stack exactly** — Python 3.13.15,
+xgboost 3.4.1, numpy 2.5.3, pandas 2.3.3 — and installing from it reproduces
+every number in this README. Installing from `requirements.txt` instead:
 
-| | Committed | This environment |
+| | Reproduces? |
+|---|---|
+| M0–M3 forecasts | **identical to the last bit** (max delta 0.0 shares) |
+| M3 coefficients | identical; t-statistics differ at 1e-14 |
+| M4 test R² | **no** — moves by up to ~0.02 |
+
+Only M4 is affected, because only M4 is an XGBoost model. The mechanism, measured
+against the stack that produced an earlier committed run (which scored 0.6509):
+
+| | test R² |
+|---|---|
+| Earlier config, earlier stack | 0.6509 |
+| Earlier config, xgboost 3.4.1 | 0.6480 |
+| Selected config, xgboost 3.4.1 | 0.6324 |
+
+The library itself accounts for 0.0029 of the 0.0185 gap. **The other 84% is that
+cross-validation selected a different configuration.** XGBoost builds different
+trees from identical inputs and seeds across releases — holding the data, the
+seed and the hyperparameters fixed and varying only the library, the
+early-stopping probe returns different per-fold budgets and a different median.
+That feeds `n_estimators` into the hyperparameter pass and perturbs every fold
+score with it.
+
+The perturbation is small and unbiased — across the sixteen `max_depth=2`
+candidates common to both runs the mean shift is −0.0009, with ±0.019 of scatter.
+But `select_one_se` keeps every configuration within one standard error of the
+best and then takes the simplest, breaking ties on score, and the two leading
+`max_depth=2` candidates were separated by less than a hundredth of R²:
+
+| `max_depth=2` candidate | earlier run | this run |
 |---|---|---|
-| M0–M3 forecasts | — | **identical to the last bit** (max delta 0.0 shares) |
-| M3 coefficients | — | identical; t-statistics differ at 1e-14 |
-| M4 test R² | 0.6509 | **0.6324** |
-| M4 daily forecasts | — | up to 8% apart |
+| `subsample=0.68`, `colsample_bytree=0.65`, `reg_lambda=1.44`, `gamma=0.0`, `lr=0.05` | **0.5317** ✓ | 0.5219 |
+| `subsample=0.79`, `colsample_bytree=0.63`, `reg_lambda=0.46`, `gamma=0.1`, `lr=0.1` | 0.5272 | **0.5312** ✓ |
 
-The cause is the early-stopping probe. It is sensitive to the XGBoost build, and
-its tree budgets moved — `squarederror/none` from 382 trees to 386, and
-`raw_squarederror/log_v_ewm20` from 386 all the way to 245. A different tree
-budget shifts every cross-validation score slightly, and the one-standard-error
-rule was deciding a near-tie: two candidates both at `max_depth=2`, with fold
-means of **0.5317 and 0.5312**. Half a thousandth of R² flipped the winner, and
-with it the selected `subsample`, `colsample_bytree`, `reg_lambda`, `gamma` and
-`learning_rate`.
+With six folds the standard error is about 0.04, so both margins sit an order of
+magnitude inside fold noise. The seeded random search is not implicated: all
+sixty draws are identical across the two runs, and the earlier winner is still a
+candidate here — it simply scores lower.
 
-So this is not numerical noise being amplified into nonsense — it is a genuine
-tie between two configurations the data cannot separate. Both are sensible; the
-model ranking, the selected `max_depth`, the objective, the anchor and the
-recency setting are all unchanged, and M4 still beats M3 by a wide margin.
+So this is not numerical noise amplified into nonsense. It is a genuine tie
+between two configurations the data cannot separate, resolved differently by two
+library versions. Both are sensible; the model ranking, the selected `max_depth`,
+the objective, the anchor and the recency setting are all unchanged, and M4 still
+beats M3 by a wide margin either way.
 
-**To reproduce the committed numbers exactly, pin the stack.** `pip freeze`
-from an environment that reproduces them, commit it as `requirements.lock`, and
-install from that. Without a lock file, treat the M4 row as reproducible to
-about ±0.02 R² and everything else as exact.
+**Install from `requirements.lock` to reproduce exactly.** Without it, treat the
+M4 row as reproducible to about ±0.02 R² and everything else as exact.
 
 ### Not seeded at all
 
@@ -256,7 +331,7 @@ make ablation ARGS="--n-seeds 100 --skip-retune"
 ```
 
 It needs `artifacts/selected_params.json` from stage 3, and writes seven
-`vix_*` tables plus figures 12 and 13. The headline verdict lands in
+`vix_*` tables plus figures 16 and 17. The headline verdict lands in
 `results/tables/vix_significance.csv`.
 
 ### Starting clean
@@ -266,10 +341,10 @@ make clean          # removes generated tables, plots and artifacts
 make distclean      # also removes .venv and caches
 ```
 
-`make clean` deletes every generated table and figure. The CSVs under
-`results/tables/` are tracked, so `git checkout results/tables` restores them;
-the figures are git-ignored, so re-run `make plots` (six seconds) to rebuild
-those.
+`make clean` deletes every generated table and figure. Everything under
+`results/` is tracked, so `git checkout results` restores the whole tree without
+re-running anything; `make plots` (eight seconds) rebuilds just the figures from
+the tables.
 
 ---
 
@@ -277,9 +352,11 @@ those.
 
 ```
 config.yaml              every path, split date, feature window and search space
+requirements.lock        the exact stack the committed results were produced on
 data/                    committed inputs (OHLCV + VIX + provenance)
-scripts/                 01, 02, 03, 04, 06 are the pipeline, in that order;
-                         00 (VIX download) and 05 (Ray Tune) are optional
+scripts/                 01, 02, 03, 04, 06, 08 are the pipeline, in that order;
+                         00 (VIX download), 05 (Ray Tune) and 07 (ablation)
+                         are optional
 src/volume_forecast/     the library the scripts orchestrate
   data.py                loading and validation
   features.py            the 78 predictors
@@ -289,11 +366,13 @@ src/volume_forecast/     the library the scripts orchestrate
   tuning.py              fold scoring and the one-standard-error rule
   tune_ray.py            the Ray Tune search
   evaluate.py            R², RMSE, MAE, MAPE, skill, Diebold-Mariano
+  explain.py             SHAP summaries: ranking, group roll-up, one session
+  residuals.py           residual diagnostics: ACF, Ljung-Box, ARCH-LM, and more
   plots.py               the figures
   results.py             CSV writing and the caption index
-tests/                   912 tests; see tests/README.md
-results/tables/          19 result CSVs + index.csv
-results/plots/           11 figures + index.csv
+tests/                   1,032 tests; see tests/README.md
+results/tables/          36 result CSVs + index.csv (+7 vix_* from the ablation)
+results/plots/           21 figures + index.csv (+2 from the ablation)
 artifacts/               cached feature matrix, predictions, selected params
 docker/                  images for the pipeline and the MLflow server
 ```
