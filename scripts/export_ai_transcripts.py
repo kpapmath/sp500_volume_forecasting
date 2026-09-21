@@ -30,9 +30,10 @@ import os
 import re
 import shutil
 import sys
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 SCHEMA_VERSION = "1.0"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -291,9 +292,14 @@ def render_markdown(session: dict[str, Any]) -> str:
                 if block["type"] == "text":
                     body.extend([block["text"], ""])
                 else:
-                    body.extend(
-                        ["<details><summary>thinking</summary>", "", block["text"], "", "</details>", ""]
-                    )
+                    body.extend([
+                        "<details><summary>thinking</summary>",
+                        "",
+                        block["text"],
+                        "",
+                        "</details>",
+                        "",
+                    ])
             elif block["type"] == "tool_use":
                 body.append(f"**Tool call — {block['name']}**")
                 body.extend(["```json", json.dumps(block["input"], indent=2)[:4000], "```", ""])
@@ -385,7 +391,7 @@ def export(out_dir: Path, max_chars: int, quiet: bool) -> int:
     manifest.sort(key=lambda item: item["started_at"] or "")
     index = {
         "schema_version": SCHEMA_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "project_root": str(PROJECT_ROOT),
         "source": "claude-code session logs (~/.claude/projects)",
         "session_count": len(manifest),

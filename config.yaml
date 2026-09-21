@@ -1,4 +1,4 @@
-noseed: 42
+seed: 42
 version: v3-objective-anchor-recency
 
 paths:
@@ -8,6 +8,10 @@ paths:
   results: results
 
 split:
+  # Left edge of the training period; null uses every row the feature matrix has
+  # (from 2000-04-06). Overridable per run with `--train-start`, which every
+  # stage accepts. The committed results were produced with this unset.
+  train_start: null
   train_end: "2016-12-31"
   test_start: "2017-01-01"
   test_end: "2018-12-31"
@@ -26,10 +30,10 @@ models:
   m2_max_lags: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   m3_orders: [1, 2, 3, 5, 8, 10]
   m4:
-    n_iter: 60
+    n_iter: 100
     n_seeds: 5
     n_jobs: 4
-    anchors: [none, log_v_ewm20]
+    anchors: [none, log_v, log_v_ewm20]
     objectives: [squarederror, raw_squarederror, tweedie]
     recency_halflives: [0, 8, 4]
     reference:
@@ -45,12 +49,18 @@ models:
 # Ray Tune + MLflow fine-tuning (scripts/05_ray_tune.py). The folds and the
 # one-standard-error selection rule are shared with the grid search in 03.
 tuning:
-  num_samples: 60           # trials per model
+  num_samples: 1000         # trials per model
   search_alg: optuna        # optuna (TPE) or random
   asha: true                # stop weak trials part-way through the folds
-  grace_period: 2           # ... but never before this many folds
+  grace_period: 2           # ... but never before this many folds.
+                            # With reduction_factor 2 and six folds this
+                            # leaves a single rung at fold 4. At 2 the rungs
+                            # were {2,4} and shallow max_depth=2 candidates
+                            # were cut on the first two years - the region
+                            # the one-SE rule then selects from. 6 disables
+                            # pruning entirely.
   reduction_factor: 2
-  cpus_per_trial: 2
+  cpus_per_trial: 3
   max_concurrent_trials: 0  # 0 = let Ray decide from the cluster size
   num_cpus: null            # null = all local cores (ignored when RAY_ADDRESS is set)
   ray_address: null         # e.g. ray://ray-head:10001 for a standalone cluster

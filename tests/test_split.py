@@ -6,7 +6,12 @@ import pandas as pd
 import pytest
 
 from volume_forecast.features import TARGET_DATE
-from volume_forecast.split import Split, expanding_folds, train_test_split
+from volume_forecast.split import (
+    Split,
+    expanding_folds,
+    train_test_split,
+    validation_blocks,
+)
 
 
 def frame_with_targets(dates: list[str]) -> pd.DataFrame:
@@ -134,3 +139,92 @@ def test_split_dataclass_holds_what_it_is_given():
     test = frame_with_targets(["2017-01-04"])
     split = Split(train=train, test=test)
     assert split.train is train and split.test is test
+
+
+class TestTrainStart:
+    def test_absent_train_start_keeps_every_row(self, spanning_frame, cfg):
+        split = train_test_split(spanning_frame, cfg)
+        assert split.train[TARGET_DATE].min() == pd.Timestamp("2014-01-01")
+
+    def test_train_start_trims_the_left_edge(self, spanning_frame, cfg):
+        cfg["split"]["train_start"] = "2015-01-01"
+        split = train_test_split(spanning_frame, cfg)
+        assert split.train[TARGET_DATE].min() >= pd.Timestamp("2015-01-01")
+
+    def test_train_start_is_inclusive(self, cfg):
+        cfg["split"]["train_start"] = "2015-01-02"
+        frame = frame_with_targets(["2015-01-01", "2015-01-02", "2015-01-03"])
+        split = train_test_split(frame, cfg)
+        assert split.train[TARGET_DATE].min() == pd.Timestamp("2015-01-02")
+
+    def test_train_start_leaves_the_test_period_alone(self, spanning_frame, cfg):
+        before = train_test_split(spanning_frame, cfg).test
+        cfg["split"]["train_start"] = "2016-01-01"
+        after = train_test_split(spanning_frame, cfg).test
+        # The held-out period must not move when the training window is cut,
+        # or two runs would not be scored on the same thing.
+        assert before[TARGET_DATE].tolist() == after[TARGET_DATE].tolist()
+
+    def test_null_train_start_is_ignored(self, spanning_frame, cfg):
+        cfg["split"]["train_start"] = None
+        split = train_test_split(spanning_frame, cfg)
+        assert split.train[TARGET_DATE].min() == pd.Timestamp("2014-01-01")
+
+
+class TestValidationBlocks:
+    @pytest.fixture
+    def train(self) -> pd.DataFrame:
+        dates = pd.bdate_range("2009-01-01", "2016-12-31")
+        return pd.DataFrame({TARGET_DATE: dates, "value": range(len(dates))})
+
+    def test_twelve_months_matches_expanding_folds(self, train):
+        years = [2011, 2012, 2013]
+        blocks = [(str(label), len(f), len(v))
+                  for label, f, v in validation_blocks(train, years, 12)]
+        yearly = [(str(year), len(f), len(v))
+                  for year, f, v in expanding_folds(train, years)]
+        assert blocks == yearly
+
+    def test_block_count_scales_with_length(self, train):
+        years = [2011, 2012, 2013, 2014, 2015, 2016]
+        assert len(list(validation_blocks(train, years, 6))) == 12
+        assert len(list(validation_blocks(train, years, 12))) == 6
+        assert len(list(validation_blocks(train, years, 24))) == 3
+
+    def test_labels_are_readable(self, train):
+        years = [2011, 2012]
+        assert [lab for lab, _, _ in validation_blocks(train, years, 6)] == [
+            "2011H1", "2011H2", "2012H1", "2012H2"
+        ]
+        assert [lab for lab, _, _ in validation_blocks(train, years, 24)] == ["2011-2012"]
+
+    def test_every_block_length_covers_the_same_span(self, train):
+        years = [2011, 2012, 2013, 2014, 2015, 2016]
+        spans = set()
+        for months in (6, 12, 24):
+            rows = pd.concat([v for _, _, v in validation_blocks(train, years, months)])
+            spans.add((rows[TARGET_DATE].min(), rows[TARGET_DATE].max(), len(rows)))
+        # Re-cutting the span must not add or drop validation rows, or a block
+        # length would be scored on more data rather than differently shaped data.
+        assert len(spans) == 1
+
+    def test_fit_window_never_overlaps_its_block(self, train):
+        for months in (6, 12, 24):
+            for _, fit, val in validation_blocks(train, [2011, 2012, 2013], months):
+                assert fit[TARGET_DATE].max() < val[TARGET_DATE].min()
+
+    def test_fit_window_expands(self, train):
+        sizes = [len(f) for _, f, _ in validation_blocks(train, [2011, 2012, 2013], 6)]
+        assert sizes == sorted(sizes)
+        assert len(set(sizes)) == len(sizes)
+
+    def test_block_without_history_is_skipped(self):
+        # Training data starts inside the first validation year, so that block
+        # has nothing in front of it to fit on.
+        train = pd.DataFrame({TARGET_DATE: pd.bdate_range("2011-01-01", "2012-12-31")})
+        labels = [lab for lab, _, _ in validation_blocks(train, [2011, 2012], 12)]
+        assert labels == ["2012"]
+
+    def test_rejects_a_non_positive_block(self, train):
+        with pytest.raises(ValueError, match="must be positive"):
+            list(validation_blocks(train, [2011], 0))

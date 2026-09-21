@@ -23,6 +23,10 @@ def base_parser(description: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--config", default=None)
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument(
+        "--train-start", default=None, metavar="YYYY-MM-DD",
+        help="override split.train_start: drop training rows before this date",
+    )
     return parser
 
 
@@ -35,14 +39,21 @@ def setup(args: argparse.Namespace) -> dict[str, Any]:
         # every line of an otherwise readable run log.
         datefmt="%H:%M:%S",
     )
-    return load_config(args.config)
+    cfg = load_config(args.config)
+    # Applied here rather than in each stage: every stage builds its parser from
+    # `base_parser`, so one override reaches all of them and they cannot drift
+    # into disagreeing about which rows are in the training period.
+    train_start = getattr(args, "train_start", None)
+    if train_start:
+        cfg["split"] = {**cfg["split"], "train_start": str(train_start)}
+        logging.getLogger("cli").info("train_start overridden to %s", train_start)
+    return cfg
 
 
 def seed_of(cfg: dict[str, Any], default: int = 42) -> int:
-    """Read the run seed, tolerating the `noseed` spelling used in config.yaml."""
-    for key in ("seed", "noseed"):
-        if key in cfg:
-            return int(cfg[key])
+    """Read the run seed from config.yaml."""
+    if "seed" in cfg:
+        return int(cfg["seed"])
     return default
 
 

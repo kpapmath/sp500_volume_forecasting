@@ -28,7 +28,9 @@ from volume_forecast.tuning import CandidateResult, label_of, select_one_se
 
 log = logging.getLogger(__name__)
 
-Folds = Sequence[tuple[int, pd.DataFrame, pd.DataFrame]]
+# The fold key is a label, not necessarily a year: sub-annual blocks are
+# named `2011H1`, multi-year ones `2011-2012`.
+Folds = Sequence[tuple[Any, pd.DataFrame, pd.DataFrame]]
 Factory = Callable[[dict[str, Any], pd.DataFrame], Forecaster]
 
 METRIC = "mean_r2"
@@ -41,6 +43,15 @@ FOLD_ATTR = "folds_done"
 # four-year half-life the strongest. Mirrors the ordering script 03 uses so the
 # two searches penalise the same switch identically.
 HALFLIFE_COMPLEXITY = {0: 0, 8: 1, 4: 2}
+
+
+def _is_numeric(value: Any) -> bool:
+    """Whether a fold label is a plain year, and so safe to log as a metric."""
+    try:
+        float(value)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def report_metrics(metrics: dict[str, Any]) -> None:
@@ -322,11 +333,13 @@ def run_folds(
         reference = val_frame["v_today"].to_numpy(dtype=float)
         fold_r2.append(r2(actual, predicted))
         fold_skill.append(skill_score(actual, predicted, reference))
-        # Scalars only: MLflow coerces anything else into a nonsense metric.
+        # Scalars only: MLflow coerces anything else into a nonsense metric,
+        # so a label like `2011H1` is carried by position (FOLD_ATTR) and
+        # resolved back to its name in `_trial_frames` instead of reported here.
         # The per-fold history is recovered from Ray's own result history.
         report_metrics({
             FOLD_ATTR: index,
-            "validation_year": int(year),
+            "validation_year": float(year) if _is_numeric(year) else float(index),
             METRIC: float(np.mean(fold_r2)),
             "mean_skill": float(np.mean(fold_skill)),
             "fold_r2": fold_r2[-1],
@@ -404,7 +417,7 @@ def _mlflow_callbacks(tcfg: dict[str, Any], experiment: str) -> list[Any]:
 
 
 def _trial_frames(
-    spec: SearchSpec, results: Any, n_folds: int
+    spec: SearchSpec, results: Any, n_folds: int, labels: Sequence[Any] | None = None
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[CandidateResult]]:
     """Turn a Ray ResultGrid into the per-fold / per-config tables of script 03.
 
@@ -422,7 +435,12 @@ def _trial_frames(
         if history is not None and "fold_r2" in history:
             scores = [float(v) for v in history["fold_r2"]]
             skills = [float(v) for v in history["fold_skill"]]
-            years = [int(y) for y in history["validation_year"]]
+            # By position when the caller supplied the labels, which is the
+            # only way a `2011H1` survives the round-trip through a metric.
+            if labels is not None:
+                years = [labels[i] for i in range(min(len(scores), len(labels)))]
+            else:
+                years = [int(y) for y in history["validation_year"]]
         else:  # a trial that errored before its first report
             scores, skills, years = [], [], []
         # The completeness test, and the reason `zip(..., strict=False)` below
@@ -498,7 +516,9 @@ def tune_model(
     )
     results = tuner.fit()
 
-    fold_frame, config_frame, candidates = _trial_frames(spec, results, n_folds)
+    fold_frame, config_frame, candidates = _trial_frames(
+        spec, results, n_folds, labels=[fold[0] for fold in folds]
+    )
     if not candidates:
         raise RuntimeError(
             f"{spec.model}: no trial completed all {n_folds} folds; "

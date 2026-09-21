@@ -275,6 +275,35 @@ class TestScriptHelpers:
         assert cv_script._halflife(8) == 8.0
 
 
+class TestPlotSelectionInputs:
+    @staticmethod
+    def table(value: str) -> pd.DataFrame:
+        return pd.DataFrame({"source": [value]})
+
+    def test_grid_tables_are_preferred_when_both_exist(self, tmp_path):
+        plot_script = load_script("06_plots.py")
+        self.table("grid").to_csv(tmp_path / "cv_selected.csv", index=False)
+        self.table("tune").to_csv(tmp_path / "tune_selected.csv", index=False)
+
+        result = plot_script.read_selection(tmp_path, "selected")
+
+        assert result.loc[0, "source"] == "grid"
+
+    def test_tune_tables_are_used_when_grid_tables_are_absent(self, tmp_path):
+        plot_script = load_script("06_plots.py")
+        self.table("tune").to_csv(tmp_path / "tune_config_scores.csv", index=False)
+
+        result = plot_script.read_selection(tmp_path, "config_scores")
+
+        assert result.loc[0, "source"] == "tune"
+
+    def test_missing_selection_tables_name_both_recovery_commands(self, tmp_path):
+        plot_script = load_script("06_plots.py")
+
+        with pytest.raises(FileNotFoundError, match=r"make cv.*make tune"):
+            plot_script.read_selection(tmp_path, "selected")
+
+
 class TestShippedConfig:
     @staticmethod
     @pytest.fixture(scope="class")
@@ -311,10 +340,11 @@ class TestShippedConfig:
         assert set(cfg["models"]["m1_halflives"]) <= set(cfg["features"]["ewma_halflives"])
 
     def test_the_boosting_anchor_is_an_available_column(self, cfg):
-        anchors = [a for a in cfg["models"]["m4"]["anchors"] if a != "none"]
-        halflives = cfg["features"]["ewma_halflives"]
-        assert all(a == f"log_v_ewm{h}" for a, h in zip(anchors, halflives[-1:],
-                                                        strict=False))
+        anchors = {a for a in cfg["models"]["m4"]["anchors"] if a != "none"}
+        available = {"log_v"} | {
+            f"log_v_ewm{h}" for h in cfg["features"]["ewma_halflives"]
+        }
+        assert anchors <= available
 
     def test_every_recency_halflife_has_a_complexity_rank(self, cfg):
         from volume_forecast.tune_ray import HALFLIFE_COMPLEXITY

@@ -235,6 +235,13 @@ def _update_index(directory: Path, filename: str, frame: pd.DataFrame) -> None:
     # Read-modify-write rather than append: stages get re-run, and the index has
     # to end up with one row per table either way.
     existing = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=list(row))
+    # A different pipeline backend may have populated the same directory on an
+    # earlier run. Drop manifest rows whose files have since been removed so a
+    # clean reference run cannot advertise stale experimental outputs.
+    if not existing.empty:
+        existing = existing.loc[
+            existing["file"].map(lambda name: (directory / str(name)).exists())
+        ]
     existing = existing[existing["file"] != filename]
     updated = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
     # Sorting by CAPTIONS position keeps the manifest in report order no matter

@@ -34,9 +34,29 @@ def read(tables: Path, name: str, **kwargs) -> pd.DataFrame:
     path = tables / name
     if not path.exists():
         raise FileNotFoundError(
-            f"{path} is missing; run the pipeline (make explore features cv test) first"
+            f"{path} is missing; run the required earlier pipeline stage first"
         )
     return pd.read_csv(path, **kwargs)
+
+
+def read_selection(tables: Path, name: str) -> pd.DataFrame:
+    """Read a selection table from either supported cross-validation backend.
+
+    The hand-written grid writes ``cv_*`` while the Ray Tune path used by
+    ``make all`` writes ``tune_*``.  Prefer the grid table when both exist so a
+    standalone ``make plots`` preserves the historical behaviour; fall back to
+    Tune when the current run did not execute stage 3.
+    """
+    candidates = (f"cv_{name}.csv", f"tune_{name}.csv")
+    for candidate in candidates:
+        path = tables / candidate
+        if path.exists():
+            log.info("using %s for cross-validation plots", candidate)
+            return pd.read_csv(path)
+    expected = " or ".join(str(tables / candidate) for candidate in candidates)
+    raise FileNotFoundError(
+        f"neither {expected} exists; run `make cv` or `make tune` first"
+    )
 
 
 def main() -> int:
@@ -65,10 +85,10 @@ def main() -> int:
             read(tables, "event_profile.csv"), read(tables, "weekday_profile.csv")
         ),
         "04_cv_one_se_rule": lambda: plots.one_se_rule(
-            read(tables, "cv_config_scores.csv")
+            read_selection(tables, "config_scores")
         ),
         "05_cv_vs_test": lambda: plots.cv_vs_test(
-            read(tables, "cv_selected.csv"), test_metrics
+            read_selection(tables, "selected"), test_metrics
         ),
         "06_test_accuracy": lambda: plots.test_accuracy(test_metrics),
         "07_accuracy_by_year": lambda: plots.accuracy_by_year(
