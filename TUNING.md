@@ -32,15 +32,44 @@ what `scripts/04_fit_and_test.py` reads; without it the run only writes
 The whole chain in one command:
 
 ```bash
-make pipeline-docker                 # features -> tune -> promote -> test
+make all                             # explore -> features -> tune -> test -> plots
+make pipeline-docker                 # features -> tune -> promote -> test (in Docker)
 ```
 
-Running without Docker works too, once `make setup-tune` has installed
-`requirements-tune.txt`:
+`make all` is the local route through this path: it starts the tracking server,
+runs the search with `--promote`, then carries on into stages 4-6. It needs
+`make setup-tune` for the Ray extras, and Docker only for MLflow itself. The
+grid-search pipeline this replaced is still one command away, as `make all-grid`.
+
+Running the search on its own without Docker works too:
 
 ```bash
 make tune ARGS="--models M4_xgboost --mlflow-uri http://localhost:5001"
 ```
+
+Both local targets export `PYTHONPATH=<repo>/src`. Ray gives each trial a fresh
+worker process, and a worker only inherits the environment — not the `sys.path`
+entry the scripts add for themselves — so without it every trial dies on
+`ModuleNotFoundError: No module named 'volume_forecast'`. The Docker image sets
+the same variable.
+
+## Sweeping the validation split
+
+`scripts/09_validation_length_sweep.py` (`make sweep`) runs the search once per
+validation-block length — 6-month, 1-year, 2-year by default — over the same
+span, and compares the winners.
+
+The comparison needs care. A mean R-squared computed over half-year blocks and
+one computed over two-year blocks have different windows and different
+denominators, so `cv_r2_own` cannot be ranked across schemes: longer blocks
+systematically flatter themselves. Each scheme's winner is therefore re-scored
+on one fixed reference cut (`--reference-block`, 1-year by default), and only
+that `cv_r2_ref` column drives selection.
+
+`test_r2` is computed for every scheme and used by none of them. Picking the
+block length that maximises it would make 2017-2018 a tuning set and cost the
+project its one clean out-of-sample number; the table flags `picked_by_cv` and
+`picked_by_test` separately so the difference stays visible.
 
 ## How a trial is scored
 

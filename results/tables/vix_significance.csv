@@ -1,4 +1,0 @@
-test,statistic,n,delta_r2,ci_low,ci_high,stat_value,p_value,significant_at_5pct,question
-seed sweep (paired by seed),t,40.0,0.00869408785900123,0.0042383965120150035,0.013149779205987455,3.946739394841209,0.00032102180490594344,True,is the gap larger than seed-to-seed noise?
-cross-validation folds (paired by year),t,6.0,-0.002673227893294513,-0.01052832041927024,0.005181864632681214,-0.8748147831862267,0.4217008128966932,False,is the gap consistent across validation years?
-Diebold-Mariano on 2017-2018,DM,502.0,0.009143132214830652,,,1.5361830233583753,0.12449349847869584,False,do the two forecasts differ in out-of-sample accuracy?

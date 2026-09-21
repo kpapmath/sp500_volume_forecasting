@@ -6,7 +6,7 @@ OHLCV (2000–2018), a chronological split — fit on 2000–2016, score once on
 2017–2018 — and a ladder of five models from "repeat yesterday" to a
 seed-averaged XGBoost ensemble.
 
-The headline: **the boosted model explains 65% of next-day variance where
+The headline: **the boosted model explains 63% of next-day variance where
 repeating yesterday explains 3%**.
 
 ---
@@ -18,11 +18,16 @@ Everything needed is in the repository. No API keys, no downloads, no network.
 ```bash
 git clone <this repo> && cd Qminers_technical_assessment
 make setup-lock     # creates .venv from requirements.lock (pinned)
-make all            # explore -> features -> cross-validate -> test -> plots
+make all-grid       # explore -> features -> cross-validate -> test -> plots
 ```
 
 Then compare `results/tables/test_metrics.csv` against
 [What you should see](#what-you-should-see) below.
+
+`make all-grid` is the reference run and the one the committed numbers come
+from. `make all` runs the same stages but swaps the grid search for the Ray Tune
++ MLflow search of [stage 5](#ray-tune--mlflow); it needs Docker and
+`make setup-tune`, and it takes considerably longer.
 
 `make setup-lock` installs the exact stack the committed results were produced
 on, which is what makes them reproduce to the last digit. `make setup` uses
@@ -61,24 +66,27 @@ The input data is version-controlled:
 ## The pipeline
 
 Each stage is a standalone script that reads `config.yaml` and writes CSVs into
-`results/tables/`. `make all` runs them in order; you can also run them one at a
-time.
+`results/tables/`. `make all-grid` runs them in order; you can also run them one
+at a time. `make all` substitutes stage 5 for stage 3.
 
 | Stage | Command | Time | What it does | Writes |
 |---|---|---|---|---|
 | 1 | `make explore` | 3s | Validates the raw data and tabulates descriptive statistics | `data_summary`, `event_profile`, `weekday_profile`, `log_volume_acf` |
 | 2 | `make features` | 1s | Builds the 78-predictor feature matrix and the CV folds | `feature_matrix`, `feature_groups`, `feature_group_counts`, `cv_folds`, `artifacts/features.parquet` |
-| 3 | `make cv` | **4m36s** | Expanding-window cross-validation of M0–M4 on 2011–2016 | `cv_fold_scores`, `cv_config_scores`, `cv_selected`, `selected_params`, `m4_early_stopping` |
+| 3 | `make cv` | **~6m** | Expanding-window cross-validation of M0–M4 on 2011–2016 | `cv_fold_scores`, `cv_config_scores`, `cv_selected`, `selected_params`, `m4_early_stopping` |
 | 4 | `make test` | 9s | Refits the selected models on 2000–2016 and scores 2017–2018 once | `test_metrics`, `test_metrics_by_year`, `predictions`, `dm_tests`, `m3_coefficients`, `m4_feature_importance`, `m4_shap_*` |
 | 5 | `make plots` | 8s | Renders the 15 explanatory figures | `results/plots/*.png` + `results/plots/index.csv` |
 | 6 | `make residuals` | 4s | Tests whether what the models leave behind looks like noise | `residuals`, `residual_summary`, `residual_acf`, `residual_ljung_box`, `residual_arch_lm`, `residual_heteroscedasticity`, `residual_*` + figures 18-23 |
 
 Times are a measured end-to-end run on a 4-core Intel i5-7500 at 3.4 GHz —
-about five minutes in total, effectively all of it stage 3.
+about seven minutes in total, effectively all of it stage 3.
 
 Stage 3 needs stage 2, stage 4 needs stage 3, and stages 5 and 6 read the tables
 written by stages 1–4. Stage 1 is independent of the rest. Every script accepts
-`--config <path>` and `--quiet`.
+`--config <path>`, `--quiet` and `--train-start <YYYY-MM-DD>`.
+
+Every flag, on every stage, is listed in
+[Command-line reference](#command-line-reference) below.
 
 `results/tables/index.csv` and `results/plots/index.csv` list every output with a
 caption and a LaTeX label, so the tables and figures can be pulled straight into
@@ -105,6 +113,90 @@ back-transformed with a smearing correction, so every score in
 `test_metrics.csv` is on the raw share-count scale.
 
 ---
+
+## Command-line reference
+
+Every stage is a plain script with a `--help`, and the Makefile is a thin
+wrapper: one target is one script invocation, with the variables below spliced
+in. Anything the Makefile does not expose can be run directly.
+
+### Flags every stage accepts
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--config <path>` | `config.yaml` | Read a different config file. Paths inside it stay relative to the project root. |
+| `--quiet` | off | Log warnings and errors only. On the tuning stages it also silences Ray's live trial table. |
+| `--train-start <YYYY-MM-DD>` | unset | Left edge of the training period. Unset means every row the feature matrix has, from 2000-04-06. |
+
+`--train-start` is the one that changes the numbers. It moves only the *training*
+window — the 2017-2018 test period never moves, so two runs stay comparable:
+
+```bash
+# one stage at a time
+python3 scripts/03_cross_validate.py --train-start 2008-01-01
+python3 scripts/04_fit_and_test.py --train-start 2008-01-01 --quiet
+
+# or the whole pipeline, which forwards it to all six stages
+make all-grid TRAIN_START=2008-01-01
+```
+
+Cutting to 2008 drops training from 4211 rows to 2267 — half the sample, in
+exchange for one drawn entirely from the post-crisis regime. What that costs is
+measured in [Training window](#training-window).
+
+### Stage-specific flags
+
+| Stage | Flag | Default | What it does |
+|---|---|---|---|
+| `00_download_vix.py` | `--start <date>` | `1999-12-01` | First date to request from the VIX source |
+| | `--end <date>` | `2018-12-31` | Last date to request |
+| `05_ray_tune.py` | `--models <name…>` | all four | Subset of `M1_smoother M2_ols_lags M3_arx M4_xgboost` to tune |
+| | `--num-samples <n>` | `tuning.num_samples` (1,000) | Trials per model |
+| | `--promote` | off | Merge the result into `selected_params.json` so stage 4 fits it |
+| | `--mlflow-uri <url>` | `tuning.mlflow_tracking_uri` | Tracking server; `MLFLOW_TRACKING_URI` also works |
+| `07_vix_ablation.py` | `--n-seeds <n>` | `40` | Seeds in the paired sweep |
+| | `--skip-retune` | off | Skip experiment 4, which re-runs the full M4 search |
+| `09_validation_length_sweep.py` | `--block-months <n…>` | `6 12 24` | Validation block lengths to compare |
+| | `--reference-block <n>` | `12` | Block length used as the common yardstick for selection |
+| | `--num-samples <n>` | `tuning.num_samples` (1,000) | Trials per block length |
+| | `--mlflow-uri <url>` | `tuning.mlflow_tracking_uri` | Tracking server |
+
+Precedence on the tracking URI is flag, then environment, then config — which is
+what lets the Docker setup supply it through the environment.
+
+### Makefile variables
+
+| Variable | Default | Forwarded to |
+|---|---|---|
+| `TRAIN_START` | unset | `--train-start` on every stage |
+| `TUNE_ARGS` | empty | `05_ray_tune.py`, from `all` and `tune-mlflow` |
+| `SWEEP_ARGS` | empty | `09_validation_length_sweep.py`, from `sweep` |
+| `ARGS` | empty | `tune`, `tune-docker` and `ablation` |
+| `MLFLOW_PORT` | `5001` | Host port for the MLflow UI; keep in step with `.env` |
+| `PYTHON` | `python3` | Interpreter the `setup*` targets build `.venv` from |
+
+```bash
+make all TRAIN_START=2008-01-01 TUNE_ARGS="--models M4_xgboost --num-samples 2000"
+make sweep TRAIN_START=2008-01-01 SWEEP_ARGS="--block-months 6 12"
+make tune ARGS="--models M3_arx --promote"
+make ablation ARGS="--n-seeds 100 --skip-retune"
+```
+
+### Targets
+
+| Group | Targets |
+|---|---|
+| Pipelines | `all` (Ray Tune path), `all-grid` (grid path, the reference run) |
+| Stages | `explore`, `features`, `cv`, `test`, `plots`, `residuals` |
+| Environment | `setup`, `setup-lock`, `setup-tune`, `setup-dev`, `download-vix` |
+| Tuning | `tune`, `tune-mlflow`, `sweep`, `ablation` |
+| Checks | `unit`, `unit-all`, `lint` |
+| Docker | `docker-build`, `mlflow-up`, `mlflow-down`, `tune-docker`, `pipeline-docker`, `docker-down` |
+| Housekeeping | `transcripts`, `clean`, `distclean` |
+
+`unit` skips the test that starts a Ray cluster; `unit-all` includes it. `clean`
+removes generated tables, figures and artifacts; `distclean` also removes the
+virtualenv and the caches.
 
 ## What you should see
 
@@ -188,12 +280,41 @@ one.
 Figures 18–23 carry the plots: distribution, Q-Q, ACF/PACF, the clustering, the
 residual-versus-forecast fan, and a p-value scoreboard of every test.
 
+### Training window
+
+`--train-start` trades sample size for recency. Measured on the same 2017-2018
+test period, training from 2008 instead of 2000 costs accuracy without the loss
+reaching significance (`train_window_ladder.csv`):
+
+| model | R2 (train 2000) | R2 (train 2008) | delta | DM p-value |
+|---|---|---|---|---|
+| M4_xgboost | **0.6312** | 0.6091 | -0.0221 | 0.237 |
+| M3_arx | 0.5718 | **0.5765** | +0.0047 | 0.754 |
+| M2_ols_lags | **0.2525** | 0.2378 | -0.0147 | 0.438 |
+| M1_smoother | 0.2441 | 0.2441 | 0.0000 | - |
+
+M4 loses the most and M3 gains marginally, but no gap is distinguishable from
+noise on 502 test days. M1 barely moves because a 20-day EWMA hardly sees data
+that old, and M0 uses no training data at all. The shorter window does change
+what gets *selected* — M2 drops from `max_lag=3` to `max_lag=2`.
+
+Crossing the window against the parameters separates the two effects
+(`train_window_comparison.csv`):
+
+| train window | grid params (2000) | Ray Tune params (2008) |
+|---|---|---|
+| 2000 (4211 rows) | **0.6312** | 0.6297 |
+| 2008 (2267 rows) | 0.6015 | 0.5983 |
+
+The window is worth about -0.030 R2 and the retuned hyperparameters about
+-0.002. Retuning on the shorter sample does not recover what truncating it gives
+up.
+
 ---
 
 ## Reproducibility
 
-The run seed is `config.yaml: noseed: 42` (spelled that way for historical
-reasons; `cli.seed_of` accepts either `seed` or `noseed`). It fixes the M4
+The run seed is `config.yaml: seed: 42`, read by `cli.seed_of`. It fixes the M4
 random search, the XGBoost seed ensemble, and the subsample/colsample draws.
 
 ### Same environment: bit-for-bit
@@ -272,14 +393,14 @@ not run it as part of a replication.
 
 ```bash
 make setup-dev      # requirements.txt + pytest + ruff
-make unit           # 905 tests, ~40s
+make unit           # 1,139 non-slow tests, ~1m
 make lint
 ```
 
 The suite runs on synthetic data, so it does not depend on the pipeline having
 been run — except `tests/test_plots.py`, which reads `results/tables/` and skips
 itself when those are absent. `make unit-all` adds the 7 tests that drive a real
-Ray Tune search against a live cluster (912 in total, ~60s). See
+Ray Tune search against a live cluster (1,146 collected in total). See
 [`tests/README.md`](tests/README.md).
 
 ---
@@ -294,7 +415,7 @@ and `config.yaml` are bind-mounted, so output lands in your working copy.
 ```bash
 make docker-build
 
-# To reproduce the numbers in this README — the same stages as `make all`:
+# To reproduce the numbers in this README — the same stages as `make all-grid`:
 docker compose run --rm tune python3 scripts/01_explore_data.py
 docker compose run --rm tune python3 scripts/02_build_features.py
 docker compose run --rm tune python3 scripts/03_cross_validate.py
@@ -313,12 +434,47 @@ Optuna search, logging every trial to MLflow. It keeps the same folds and the
 same one-standard-error selection rule, so a run stays comparable with `make cv`.
 
 ```bash
+make all                                         # the whole pipeline, tuned here
 make mlflow-up                                   # UI on http://localhost:5001
 make tune-docker ARGS="--models M4_xgboost --promote"
 ```
 
+`make all` is the local route: it brings the tracking server up, runs the search
+with `--promote` so stage 4 fits the tuned parameters, then carries on through
+stages 4-6. Budget for it — the default 1,000 trials per model across four models is
+far longer than stage 3's roughly six minutes. Narrow it with
+`make all TUNE_ARGS="--models M4_xgboost"`.
+
 Full documentation in [`TUNING.md`](TUNING.md). This path is **not** needed to
-reproduce the committed results — those come from `make cv`.
+reproduce the committed results — those come from `make all-grid`.
+
+### Validation-fold length
+
+`scripts/09_validation_length_sweep.py` asks whether the *shape* of the
+validation split changes which M4 gets picked. It re-cuts the same 2011-2016
+span into 6-month, 1-year and 2-year blocks, runs a full Ray Tune search against
+each, and reports all three.
+
+```bash
+make sweep TRAIN_START=2008-01-01
+make sweep SWEEP_ARGS="--block-months 6 12 --num-samples 20"
+```
+
+Two columns matter and they are deliberately kept apart:
+
+* `cv_r2_ref` re-scores each block length's winner on one fixed set of reference
+  folds (the 1-year cut). A mean R-squared over half-year blocks and one over
+  two-year blocks are not the same quantity — different windows, different
+  denominators — so ranking the raw `cv_r2_own` figures would be measuring the
+  fold structure rather than the model. Selection reads `cv_r2_ref` only.
+* `test_r2` is reported for every block length and used for none of them.
+  Choosing the split that maximises it would turn 2017-2018 into a tuning set
+  and the headline number would stop being out-of-sample. The table flags
+  `picked_by_cv` and `picked_by_test` separately so the gap stays visible.
+
+Output lands in `validation_length_sweep.csv`, `validation_length_fold_scores.csv`
+and `artifacts/selected_params_validation_sweep.json` — promoting a winner into
+`selected_params.json` stays a separate, deliberate step.
 
 ### Feature-block ablation
 
@@ -370,7 +526,7 @@ src/volume_forecast/     the library the scripts orchestrate
   residuals.py           residual diagnostics: ACF, Ljung-Box, ARCH-LM, and more
   plots.py               the figures
   results.py             CSV writing and the caption index
-tests/                   1,032 tests; see tests/README.md
+tests/                   1,146 collected tests; see tests/README.md
 results/tables/          36 result CSVs + index.csv (+7 vix_* from the ablation)
 results/plots/           21 figures + index.csv (+2 from the ablation)
 artifacts/               cached feature matrix, predictions, selected params
@@ -382,18 +538,18 @@ docker/                  images for the pipeline and the MLflow server
 ## Troubleshooting
 
 **`make cv` is slow.** It is the expensive stage: an early-stopping probe for
-each of six objective/anchor pairs, then 18 + 60 candidate configurations, each
+each of nine objective/anchor pairs, then 27 + 100 candidate configurations, each
 scored on six expanding folds. Lower `models.m4.n_iter` in `config.yaml` to trade
 search quality for time — the other stages are seconds.
 
 **`FileNotFoundError` on `features.parquet`.** Run `make features` first, or just
-`make all`. Stage 3 will rebuild it automatically if `artifacts/` is empty.
+`make all-grid`. Stage 3 will rebuild it automatically if `artifacts/` is empty.
 
 **`make test` without `make cv` silently uses defaults.** Stage 4 reads the
 chosen hyperparameters from `artifacts/selected_params.json`. If that file is
 absent it logs `no selected_params.json found; using defaults` and fits
 hard-coded fallbacks instead — the run succeeds but the numbers are not the ones
-in this README. Watch for that warning, or just run `make all`.
+in this README. Watch for that warning, or just run `make all-grid`.
 
 **`results/tables/*.csv` is missing when running `make plots`.** Stage 5 reads
 the tables that stages 1–4 write; run those first.

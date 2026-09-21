@@ -27,7 +27,8 @@
       "last-prompt": 64,
       "atis-latch": 64,
       "ai-title": 64,
-      "file-history-delta": 4
+      "file-history-delta": 4,
+      "cost-state": 1
     }
   },
   "messages": [

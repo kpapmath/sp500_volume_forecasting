@@ -1,5 +1,0 @@
-model,uses_block,max_abs_difference,identical
-M0_persistence,False,0.0,True
-M1_smoother,False,0.0,True
-M2_ols_lags,False,0.0,True
-M3_arx,False,0.0,True
