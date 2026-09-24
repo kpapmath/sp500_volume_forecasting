@@ -6,38 +6,41 @@ OHLCV (2000–2018), a chronological split — fit on 2000–2016, score once on
 2017–2018 — and a ladder of five models from "repeat yesterday" to a
 seed-averaged XGBoost ensemble.
 
-The headline: **the boosted model explains 63% of next-day variance where
+The headline: **the boosted model explains 65% of next-day variance where
 repeating yesterday explains 3%**.
 
 ---
 
 ## Quickstart
 
-Everything needed is in the repository. No API keys, no downloads, no network.
+The input data is in the repository, so no API keys or data downloads are
+needed. The reference run uses Ray Tune and an MLflow server:
 
 ```bash
 git clone <this repo> && cd Qminers_technical_assessment
 make setup-lock     # creates .venv from requirements.lock (pinned)
-make all-grid       # explore -> features -> cross-validate -> test -> plots
+make all            # explore -> Ray Tune -> test -> plots -> diagnostics
 ```
 
 Then compare `results/tables/test_metrics.csv` against
 [What you should see](#what-you-should-see) below.
 
-`make all-grid` is the reference run and the one the committed numbers come
-from. `make all` runs the same stages but swaps the grid search for the Ray Tune
-+ MLflow search of [stage 5](#ray-tune--mlflow); it needs Docker and
-`make setup-tune`, and it takes considerably longer.
+`make all` is the reference run and the one the current result files come from.
+It starts MLflow with Docker, searches with Ray/Optuna, promotes the selected
+parameters, and then scores and diagnoses them. `make all-grid` is the quick,
+fully local alternative; it replaces adaptive tuning with the hand-written
+grid and therefore produces different M2 and M4 selections.
 
-`make setup-lock` installs the exact stack the committed results were produced
-on, which is what makes them reproduce to the last digit. `make setup` uses
-`requirements.txt` and its lower bounds instead; everything still runs, but M4's
-score moves — see [Reproducibility](#reproducibility).
+`make setup-lock` installs the exact stack used for the current results,
+including the tuning and test dependencies. `make setup` uses
+`requirements.txt` and its lower bounds instead; it supports the grid pipeline,
+but not Ray Tune, and M4's score can move across XGBoost versions — see
+[Reproducibility](#reproducibility).
 
 If your default `python3` is not 3.12 or 3.13:
 
 ```bash
-make setup PYTHON=python3.13
+make setup-lock PYTHON=python3.13
 ```
 
 ---
@@ -48,9 +51,9 @@ make setup PYTHON=python3.13
 |---|---|
 | **Python** | 3.12 or 3.13. `requirements.lock` was built on 3.13.15; the Docker image pins 3.12. |
 | **Disk** | ~1 GB for the virtualenv, ~5 MB for the outputs. |
-| **CPU** | Any. Cross-validation is the only slow stage; it uses up to 4 threads (`models.m4.n_jobs` in `config.yaml`). |
-| **Network** | Not needed. Both input CSVs are committed. |
-| **Docker** | Optional — only for the Ray Tune / MLflow path. |
+| **CPU** | Any. Selection is the slow stage: the grid uses up to 4 XGBoost threads; Ray reserves 3 CPUs per trial by default. |
+| **Network** | No runtime data access; setup may need package/image downloads. |
+| **Docker** | Required by `make all` for MLflow; optional for `make all-grid`. |
 
 The input data is version-controlled:
 
@@ -66,23 +69,26 @@ The input data is version-controlled:
 ## The pipeline
 
 Each stage is a standalone script that reads `config.yaml` and writes CSVs into
-`results/tables/`. `make all-grid` runs them in order; you can also run them one
-at a time. `make all` substitutes stage 5 for stage 3.
+`results/tables/`. `make all` runs the reference path; `make all-grid` swaps the
+Ray search for the smaller grid. You can also run every stage separately.
 
 | Stage | Command | Time | What it does | Writes |
 |---|---|---|---|---|
 | 1 | `make explore` | 3s | Validates the raw data and tabulates descriptive statistics | `data_summary`, `event_profile`, `weekday_profile`, `log_volume_acf` |
 | 2 | `make features` | 1s | Builds the 78-predictor feature matrix and the CV folds | `feature_matrix`, `feature_groups`, `feature_group_counts`, `cv_folds`, `artifacts/features.parquet` |
-| 3 | `make cv` | **~6m** | Expanding-window cross-validation of M0–M4 on 2011–2016 | `cv_fold_scores`, `cv_config_scores`, `cv_selected`, `selected_params`, `m4_early_stopping` |
+| 3 | `make tune-mlflow` | hardware-dependent | Ray/Optuna search of M1–M4 on the 2011–2016 expanding folds, logged to MLflow | `tune_fold_scores`, `tune_config_scores`, `tune_selected`, `tune_early_stopping`, `selected_params_ray` |
+| 3 alt. | `make cv` | **~6m** | Hand-written grid search on the same folds | `cv_fold_scores`, `cv_config_scores`, `cv_selected`, `selected_params`, `m4_early_stopping` |
 | 4 | `make test` | 9s | Refits the selected models on 2000–2016 and scores 2017–2018 once | `test_metrics`, `test_metrics_by_year`, `predictions`, `dm_tests`, `m3_coefficients`, `m4_feature_importance`, `m4_shap_*` |
-| 5 | `make plots` | 8s | Renders the 15 explanatory figures | `results/plots/*.png` + `results/plots/index.csv` |
+| 5 | `make plots` | 8s | Renders 15 model and accuracy figures | figures 01–15 + `results/plots/index.csv` |
 | 6 | `make residuals` | 4s | Tests whether what the models leave behind looks like noise | `residuals`, `residual_summary`, `residual_acf`, `residual_ljung_box`, `residual_arch_lm`, `residual_heteroscedasticity`, `residual_*` + figures 18-23 |
 
-Times are a measured end-to-end run on a 4-core Intel i5-7500 at 3.4 GHz —
-about seven minutes in total, effectively all of it stage 3.
+The grid timings are from a 4-core Intel i5-7500 at 3.4 GHz — about seven
+minutes end to end. The 1,000-trial reference search takes substantially longer
+and scales with the Ray resources available.
 
-Stage 3 needs stage 2, stage 4 needs stage 3, and stages 5 and 6 read the tables
-written by stages 1–4. Stage 1 is independent of the rest. Every script accepts
+Either selection stage needs stage 2, stage 4 needs a promoted selection, and
+stages 5 and 6 read the tables written by the earlier stages. Stage 1 is
+independent of the rest. Every script accepts
 `--config <path>`, `--quiet` and `--train-start <YYYY-MM-DD>`.
 
 Every flag, on every stage, is listed in
@@ -186,7 +192,7 @@ make ablation ARGS="--n-seeds 100 --skip-retune"
 
 | Group | Targets |
 |---|---|
-| Pipelines | `all` (Ray Tune path), `all-grid` (grid path, the reference run) |
+| Pipelines | `all` (Ray Tune reference path), `all-grid` (quick grid path) |
 | Stages | `explore`, `features`, `cv`, `test`, `plots`, `residuals` |
 | Environment | `setup`, `setup-lock`, `setup-tune`, `setup-dev`, `download-vix` |
 | Tuning | `tune`, `tune-mlflow`, `sweep`, `ablation` |
@@ -204,25 +210,27 @@ virtualenv and the caches.
 
 | Model | R² | RMSE | MAE | MAPE | Skill vs persistence |
 |---|---|---|---|---|---|
-| M4 XGBoost | **0.6324** | 3.735e8 | 2.604e8 | 7.14% | +62.3% |
+| M4 XGBoost | **0.6531** | 3.628e8 | 2.516e8 | 6.89% | +64.4% |
 | M3 AR(3)-X | 0.5718 | 4.031e8 | 2.827e8 | 7.82% | +56.0% |
+| M2 OLS lags | 0.2525 | 5.326e8 | 3.444e8 | 9.90% | +23.2% |
 | M1 smoother | 0.2441 | 5.356e8 | 3.408e8 | 9.72% | +22.4% |
-| M2 OLS lags | 0.2405 | 5.368e8 | 3.483e8 | 10.01% | +22.0% |
 | M0 persistence | 0.0262 | 6.079e8 | 3.755e8 | 10.76% | — |
 
-Install from `requirements.lock` and these reproduce exactly. M0–M3 reproduce on
-any reasonable stack; **M4 does not**, because it is the only model that depends
-on the XGBoost build — see [Reproducibility](#reproducibility). Any M4 figure in
-the low-to-mid 0.6s that beats M3 is a successful replication.
+M4 beats every other forecast in pairwise Diebold–Mariano tests; against M3 the
+p-value is 0.00048. Install from `requirements.lock` when comparing a rerun:
+M0–M3 are stable across reasonable stacks, while M4 depends on the XGBoost build
+and the adaptive search schedule — see [Reproducibility](#reproducibility).
 
-`results/tables/selected_params.csv`, the configurations cross-validation chose:
+`results/tables/tune_selected.csv` and
+`artifacts/selected_params.json`, the configurations Ray Tune chose and stage 4
+fitted:
 
 | Model | Selected |
 |---|---|
 | M1 | `halflife=20`, `lam=0.65` |
-| M2 | `max_lag=3` |
+| M2 | `max_lag=4` |
 | M3 | `p=3`, `use_exog=True` |
-| M4 | `max_depth=2`, `min_child_weight=10`, `subsample=0.79`, `colsample_bytree=0.63`, `reg_lambda=0.46`, `reg_alpha=0.1`, `gamma=0.1`, `learning_rate=0.1`, `n_estimators=386`, `objective=squarederror`, `anchor=none`, `recency_halflife=0` |
+| M4 | `objective=tweedie`, `anchor=log_v`, `recency_halflife=0`, `max_depth=2`, `min_child_weight=5`, `subsample=0.86`, `colsample_bytree=0.56`, `reg_lambda=0.162427`, `reg_alpha=0`, `gamma=0.1`, `learning_rate=0.1`, `n_estimators=495` |
 
 And the shape of the problem, from `results/tables/feature_matrix.csv`:
 
@@ -250,27 +258,26 @@ models leave behind look like noise? On the log scale, over 2017–2018:
 |---|---|---|---|---|---|---|---|
 | M0 persistence | 0.164 | −0.40 | 7.6 | −0.372 | p 0.90 | 6/6 | 4/4 |
 | M1 smoother | 0.145 | −0.69 | 7.1 | −0.228 | p 0.99 | 6/6 | 4/4 |
-| M2 OLS lags | 0.148 | −0.52 | 6.9 | −0.071 | p 0.29 | 4/6 | 4/4 |
+| M2 OLS lags | 0.146 | −0.58 | 7.0 | −0.041 | p 0.29 | 3/6 | 4/4 |
 | M3 AR(3)-X | 0.107 | +0.53 | 2.7 | +0.037 | p 0.69 | 4/6 | 4/4 |
-| M4 XGBoost | 0.097 | +0.99 | 2.9 | +0.111 | p 0.82 | 6/6 | 4/4 |
+| M4 XGBoost | 0.093 | +0.62 | 2.9 | +0.049 | p 0.58 | 3/6 | 3/4 |
 
 Four findings worth the space:
 
 **Every model is unbiased and none is clean.** No model's mean error is
-distinguishable from zero, and every model rejects Ljung-Box and ARCH-LM at
-essentially every lag. The errors are not white noise; they are uncorrelated on
-average and structured in their magnitude.
+distinguishable from zero. Every model rejects Ljung-Box at least three of six
+lags and ARCH-LM at least three of four orders. The errors are not white noise;
+they are centred on zero but retain serial and volatility structure.
 
 **The baselines overshoot and correct.** M0's lag-1 autocorrelation is −0.37: a
 day it under-forecasts is followed by a day it over-forecasts. That mean
 reversion is most of what M1–M4 are extracting, and it is gone by M3.
 
 **The sign of the skew flips up the ladder.** M0–M2 are left-skewed, M3–M4
-right-skewed — the better models have stopped chasing spikes and now under-shoot
-them instead. M4's worst misses are +65% (2018-06-22), +54% (2018-12-26) and
-+51% (2017-06-23): the Russell reconstitution twice, and the session after
-Christmas in a crash. The model knows those days are heavy and still not by
-enough.
+right-skewed: the better models are more likely to under-shoot an exceptional
+surge. M4's three largest log-scale misses are a 61.8% under-forecast on
+2018-06-22, a 34.7% over-forecast on 2017-06-30, and a 49.7% under-forecast on
+2017-06-23. The two largest under-forecasts are Russell reconstitution days.
 
 **Volatility clusters, so a prediction interval cannot be constant.** Squared
 residuals stay autocorrelated for weeks. Nothing here invalidates a point
@@ -283,8 +290,10 @@ residual-versus-forecast fan, and a p-value scoreboard of every test.
 ### Training window
 
 `--train-start` trades sample size for recency. Measured on the same 2017-2018
-test period, training from 2008 instead of 2000 costs accuracy without the loss
-reaching significance (`train_window_ladder.csv`):
+test period, a separate grid-search sensitivity experiment found that training
+from 2008 instead of 2000 costs accuracy without the loss reaching significance
+(`train_window_ladder.csv`). These are experiment results, not the current
+Ray-tuned fit above:
 
 | model | R2 (train 2000) | R2 (train 2008) | delta | DM p-value |
 |---|---|---|---|---|
@@ -314,71 +323,30 @@ up.
 
 ## Reproducibility
 
-The run seed is `config.yaml: seed: 42`, read by `cli.seed_of`. It fixes the M4
-random search, the XGBoost seed ensemble, and the subsample/colsample draws.
+The run seed is `config.yaml: seed: 42`. It fixes the Optuna sampler, the M4
+early-stopping probes, and the five-seed final ensemble. `requirements.lock`
+pins the complete modelling, tuning, plotting, and test stack used by the
+reference run (Python 3.13.15, XGBoost 3.4.1, NumPy 2.5.3, and pandas 2.3.3).
 
-### Same environment: bit-for-bit
+The current reference artifacts are identifiable from
+`results/tables/tune_selected.csv`: their `stage` is `ray`, M4 has a 0.5387
+mean validation R², and the promoted JSON selects Tweedie loss with a `log_v`
+anchor and 495 trees. `test_metrics.csv` is then the one-time 2017–2018 score of
+that selection. Keep those files together when comparing runs; mixing a grid
+selection table with tuned test predictions creates a plausible but false
+report.
 
-Two independent runs of stages 3 and 4 on this machine produced byte-identical
-`m4_early_stopping.csv`, `cv_selected.csv`, `selected_params.csv`,
-`test_metrics.csv` and `predictions.csv`. Nothing in the pipeline depends on
-wall-clock time, filesystem order or unseeded randomness.
+M0–M3 are deterministic in the pinned environment. M4 is more sensitive:
+XGBoost releases can build different trees from the same inputs and seeds, and
+ASHA decisions can change when the available Ray concurrency changes the order
+in which an adaptive sampler receives results. For the closest reproduction,
+use `requirements.lock`, the committed input CSVs, and the same tuning settings
+and CPU allocation. A low-to-mid 0.6 test R² that preserves the M4 > M3 ranking
+is the expected tolerance check when the environment or scheduler differs.
 
-### Different environment: M0–M3 yes, M4 no
-
-`requirements.txt` gives lower bounds only (`xgboost>=2.1`, …), so a fresh
-`make setup` may install a different library stack from the one that produced the
-committed CSVs. **`requirements.lock` pins that stack exactly** — Python 3.13.15,
-xgboost 3.4.1, numpy 2.5.3, pandas 2.3.3 — and installing from it reproduces
-every number in this README. Installing from `requirements.txt` instead:
-
-| | Reproduces? |
-|---|---|
-| M0–M3 forecasts | **identical to the last bit** (max delta 0.0 shares) |
-| M3 coefficients | identical; t-statistics differ at 1e-14 |
-| M4 test R² | **no** — moves by up to ~0.02 |
-
-Only M4 is affected, because only M4 is an XGBoost model. The mechanism, measured
-against the stack that produced an earlier committed run (which scored 0.6509):
-
-| | test R² |
-|---|---|
-| Earlier config, earlier stack | 0.6509 |
-| Earlier config, xgboost 3.4.1 | 0.6480 |
-| Selected config, xgboost 3.4.1 | 0.6324 |
-
-The library itself accounts for 0.0029 of the 0.0185 gap. **The other 84% is that
-cross-validation selected a different configuration.** XGBoost builds different
-trees from identical inputs and seeds across releases — holding the data, the
-seed and the hyperparameters fixed and varying only the library, the
-early-stopping probe returns different per-fold budgets and a different median.
-That feeds `n_estimators` into the hyperparameter pass and perturbs every fold
-score with it.
-
-The perturbation is small and unbiased — across the sixteen `max_depth=2`
-candidates common to both runs the mean shift is −0.0009, with ±0.019 of scatter.
-But `select_one_se` keeps every configuration within one standard error of the
-best and then takes the simplest, breaking ties on score, and the two leading
-`max_depth=2` candidates were separated by less than a hundredth of R²:
-
-| `max_depth=2` candidate | earlier run | this run |
-|---|---|---|
-| `subsample=0.68`, `colsample_bytree=0.65`, `reg_lambda=1.44`, `gamma=0.0`, `lr=0.05` | **0.5317** ✓ | 0.5219 |
-| `subsample=0.79`, `colsample_bytree=0.63`, `reg_lambda=0.46`, `gamma=0.1`, `lr=0.1` | 0.5272 | **0.5312** ✓ |
-
-With six folds the standard error is about 0.04, so both margins sit an order of
-magnitude inside fold noise. The seeded random search is not implicated: all
-sixty draws are identical across the two runs, and the earlier winner is still a
-candidate here — it simply scores lower.
-
-So this is not numerical noise amplified into nonsense. It is a genuine tie
-between two configurations the data cannot separate, resolved differently by two
-library versions. Both are sensible; the model ranking, the selected `max_depth`,
-the objective, the anchor and the recency setting are all unchanged, and M4 still
-beats M3 by a wide margin either way.
-
-**Install from `requirements.lock` to reproduce exactly.** Without it, treat the
-M4 row as reproducible to about ±0.02 R² and everything else as exact.
+`make all-grid` remains the deterministic, fast comparison path. It uses the
+same data, folds, scoring, and one-standard-error rule, but it does not recreate
+the current Ray-selected parameters or the 0.6531 headline score.
 
 ### Not seeded at all
 
@@ -409,23 +377,18 @@ Ray Tune search against a live cluster (1,146 collected in total). See
 
 ### Docker
 
-Runs everything with no local Python at all. `data/`, `artifacts/`, `results/`
-and `config.yaml` are bind-mounted, so output lands in your working copy.
+Runs selection and scoring with no local Python. `data/`, `artifacts/`,
+`results/` and `config.yaml` are bind-mounted, so output lands in your working
+copy.
 
 ```bash
 make docker-build
-
-# To reproduce the numbers in this README — the same stages as `make all-grid`:
-docker compose run --rm tune python3 scripts/01_explore_data.py
-docker compose run --rm tune python3 scripts/02_build_features.py
-docker compose run --rm tune python3 scripts/03_cross_validate.py
-docker compose run --rm tune python3 scripts/04_fit_and_test.py
-docker compose run --rm tune python3 scripts/06_plots.py
+make pipeline-docker    # features -> Ray Tune -> promote -> test
 ```
 
-Note that `make pipeline-docker` is **not** the same thing: that service runs
-stage 2, then the *Ray Tune* search (stage 5 of the script numbering), then
-stage 4 — so it replaces the grid search these results came from.
+The helper stops after test scoring. Run `make plots` and `make residuals`
+locally afterward, or invoke scripts 06 and 08 in the `tune` container, to
+rebuild the complete documented artifact set.
 
 ### Ray Tune + MLflow
 
@@ -441,12 +404,13 @@ make tune-docker ARGS="--models M4_xgboost --promote"
 
 `make all` is the local route: it brings the tracking server up, runs the search
 with `--promote` so stage 4 fits the tuned parameters, then carries on through
-stages 4-6. Budget for it — the default 1,000 trials per model across four models is
-far longer than stage 3's roughly six minutes. Narrow it with
+stages 4-6. Budget for it — up to 1,000 trials per model (the finite M2/M3
+spaces are capped at their unique configurations) is far longer than stage 3's
+roughly six minutes. Narrow it with
 `make all TUNE_ARGS="--models M4_xgboost"`.
 
-Full documentation in [`TUNING.md`](TUNING.md). This path is **not** needed to
-reproduce the committed results — those come from `make all-grid`.
+Full documentation is in [`TUNING.md`](TUNING.md). This is the path that
+produced the current reference results.
 
 ### Validation-fold length
 
@@ -486,9 +450,12 @@ make ablation                              # ~5 minutes
 make ablation ARGS="--n-seeds 100 --skip-retune"
 ```
 
-It needs `artifacts/selected_params.json` from stage 3, and writes seven
+It needs a promoted `artifacts/selected_params.json`, and writes seven
 `vix_*` tables plus figures 16 and 17. The headline verdict lands in
-`results/tables/vix_significance.csv`.
+`results/tables/vix_significance.csv`. In the current run VIX raises held-fixed
+test R² from 0.6435 to 0.6531, but the difference is not significant by the
+test-period Diebold–Mariano test (p = 0.260) and is not consistent across the
+six validation years (p = 0.44).
 
 ### Starting clean
 
@@ -510,9 +477,9 @@ the tables.
 config.yaml              every path, split date, feature window and search space
 requirements.lock        the exact stack the committed results were produced on
 data/                    committed inputs (OHLCV + VIX + provenance)
-scripts/                 01, 02, 03, 04, 06, 08 are the pipeline, in that order;
-                         00 (VIX download), 05 (Ray Tune) and 07 (ablation)
-                         are optional
+scripts/                 01, 02, 05, 04, 06, 08 are the reference pipeline;
+                         03 is the grid alternative, 00 downloads VIX, 07 runs
+                         the ablation, and 09 sweeps validation length
 src/volume_forecast/     the library the scripts orchestrate
   data.py                loading and validation
   features.py            the 78 predictors
@@ -527,8 +494,8 @@ src/volume_forecast/     the library the scripts orchestrate
   plots.py               the figures
   results.py             CSV writing and the caption index
 tests/                   1,146 collected tests; see tests/README.md
-results/tables/          36 result CSVs + index.csv (+7 vix_* from the ablation)
-results/plots/           21 figures + index.csv (+2 from the ablation)
+results/tables/          35 core + 7 ablation CSVs + index.csv
+results/plots/           21 core + 2 ablation figures + index.csv
 artifacts/               cached feature matrix, predictions, selected params
 docker/                  images for the pipeline and the MLflow server
 ```
@@ -543,13 +510,14 @@ scored on six expanding folds. Lower `models.m4.n_iter` in `config.yaml` to trad
 search quality for time — the other stages are seconds.
 
 **`FileNotFoundError` on `features.parquet`.** Run `make features` first, or just
-`make all-grid`. Stage 3 will rebuild it automatically if `artifacts/` is empty.
+run a full pipeline. The grid stage rebuilds it automatically if `artifacts/`
+is empty; the Ray stage expects stage 2 to have run.
 
-**`make test` without `make cv` silently uses defaults.** Stage 4 reads the
-chosen hyperparameters from `artifacts/selected_params.json`. If that file is
-absent it logs `no selected_params.json found; using defaults` and fits
-hard-coded fallbacks instead — the run succeeds but the numbers are not the ones
-in this README. Watch for that warning, or just run `make all-grid`.
+**`make test` without a promoted selection silently uses defaults.** Stage 4
+reads `artifacts/selected_params.json`. If it is absent it logs
+`no selected_params.json found; using defaults` and fits hard-coded fallbacks —
+the run succeeds but the numbers are not the ones in this README. Run
+`make all`, or use `--promote` when invoking the Ray tuner directly.
 
 **`results/tables/*.csv` is missing when running `make plots`.** Stage 5 reads
 the tables that stages 1–4 write; run those first.

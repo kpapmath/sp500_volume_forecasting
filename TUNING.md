@@ -2,8 +2,8 @@
 
 `scripts/05_ray_tune.py` replaces the hand-written grid of
 `scripts/03_cross_validate.py` with an adaptive Ray Tune search, and records
-every trial in MLflow. Everything runs in Docker, so no local Python
-environment is needed.
+every trial in MLflow. It can run from the local virtualenv or in Docker; the
+container route needs no local Python environment.
 
 What is deliberately *not* changed:
 
@@ -17,6 +17,23 @@ What is deliberately *not* changed:
 
 So the search is smarter, but a run is still comparable with script 03.
 
+## Current reference selection
+
+The current `results/tables/tune_selected.csv` comes from the default
+1,000-trial search. Its selected configurations and mean validation scores are:
+
+| Model | Selected configuration | Mean CV R² |
+| --- | --- | ---: |
+| M4 | Tweedie, `anchor=log_v`, depth 2, 495 trees | 0.5387 |
+| M3 | `p=3`, exogenous calendar effects on | 0.4633 |
+| M1 | 20-session half-life, `lam=0.65` | 0.2576 |
+| M2 | 4 lags | 0.2445 |
+
+After promotion and refitting, M4 scores 0.6531 R² on the untouched 2017–2018
+test period. The complete parameter vector is in
+`artifacts/selected_params_ray.json`; the rounded table here is a reading aid,
+not a second source of truth.
+
 ## Quick start
 
 ```bash
@@ -29,7 +46,7 @@ make tune-docker ARGS="--models M4_xgboost --num-samples 200 --promote"
 what `scripts/04_fit_and_test.py` reads; without it the run only writes
 `artifacts/selected_params_ray.json` and leaves the existing selection alone.
 
-The whole chain in one command:
+The full local pipeline and the containerized selection/scoring path are:
 
 ```bash
 make all                             # explore -> features -> tune -> test -> plots
@@ -40,6 +57,8 @@ make pipeline-docker                 # features -> tune -> promote -> test (in D
 runs the search with `--promote`, then carries on into stages 4-6. It needs
 `make setup-tune` for the Ray extras, and Docker only for MLflow itself. The
 grid-search pipeline this replaced is still one command away, as `make all-grid`.
+`pipeline-docker` stops after test scoring; plots and residual diagnostics are
+separate stages.
 
 Running the search on its own without Docker works too:
 
@@ -100,7 +119,7 @@ The `tuning:` block in `config.yaml`:
 
 | key | meaning |
 | --- | --- |
-| `num_samples` | trials per model (overridable with `--num-samples`) |
+| `num_samples` | maximum trials per model (M2/M3 are capped by their finite spaces) |
 | `search_alg` | `optuna` for TPE, or `random` |
 | `asha` / `grace_period` / `reduction_factor` | early-stopping schedule |
 | `cpus_per_trial` | CPUs per trial; also XGBoost's `n_jobs` |
@@ -146,6 +165,7 @@ and size them through `RAY_HEAD_CPUS` / `RAY_WORKER_CPUS` in `.env`.
 | `results/tune_selected.csv` | the configuration chosen for each model |
 | `results/tune_early_stopping.csv` | M4 tree budget per objective-anchor pair |
 | `artifacts/selected_params_ray.json` | selected parameters |
+| `artifacts/selected_params.json` | parameters stage 4 reads, updated only with `--promote` |
 | `artifacts/ray_results/` | Ray trial state, resumable |
 
 ## Notes

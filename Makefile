@@ -34,8 +34,8 @@ SPLIT_ARGS := $(if $(TRAIN_START),--train-start $(TRAIN_START),)
 all: explore features tune-mlflow test plots residuals
 
 # The hand-written grid search of stage 3 — no Ray, no Docker, no MLflow.
-# This is what `make all` used to do, and it stays the reference run: the
-# committed results and the README's timings were produced with it.
+# This is the quick deterministic comparison path; the current reference
+# results use the Ray Tune path above.
 all-grid: explore features cv test plots residuals
 
 setup:

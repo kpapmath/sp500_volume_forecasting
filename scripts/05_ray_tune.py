@@ -6,9 +6,9 @@ replaced by an adaptive search and every trial is recorded in MLflow.
 
     python3 scripts/05_ray_tune.py --models M4_xgboost --promote
 
-An optional stage. `make all` does not run it, and its output lands in
-`tune_*.csv` and `selected_params_ray.json` rather than overwriting stage 3's —
-only `--promote` moves a result into the file stage 4 reads.
+This is the selection stage used by `make all`. Its output lands in `tune_*.csv`
+and `selected_params_ray.json` rather than overwriting stage 3's files; only
+`--promote` moves a result into the file stage 4 reads (`make all` supplies it).
 """
 from __future__ import annotations
 

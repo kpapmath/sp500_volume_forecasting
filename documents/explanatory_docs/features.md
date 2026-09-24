@@ -213,22 +213,25 @@ at +0.180. The rest sit below +0.14.
 ### Is the block worth its place?
 
 `make ablation` removes all nine columns and re-scores M4. Only M4 reads them,
-so M0–M3 act as a control and come back bit-identical.
+so M0–M3 act as a control and come back bit-identical. The first two rows hold
+the current Ray-selected hyperparameters fixed; the third gives the no-VIX
+variant its own grid search.
 
 | | R² on 2017–2018 |
 |---|---|
-| with VIX (78 features) | 0.6480 |
-| without VIX (69 features) | 0.6407 |
+| with VIX (78 features) | 0.6531 |
+| without VIX (69 features) | 0.6435 |
 | without VIX, re-tuned from scratch | 0.6233 |
 
-The block is worth **+0.0073 R²**, and three tests disagree about whether that
+The held-fixed comparison is worth **+0.0096 R²**, and three tests disagree
+about whether that
 means anything:
 
 | Test | What it asks | Result |
 |---|---|---|
-| Paired over 40 seeds | is the gap bigger than ensemble noise? | +0.0074, p = 1.3e-06 — **yes** |
-| Paired over 6 CV years | is it consistent year to year? | +0.0018, p = 0.69 — **no** (3 up, 3 down) |
-| Diebold–Mariano, 502 sessions | are the forecasts different? | p = 0.21 — **no** |
+| Paired over 40 seeds | is the gap bigger than ensemble noise? | +0.0069, p = 0.00021 — **yes** |
+| Paired over 6 CV years | is it consistent year to year? | −0.0033, p = 0.44 — **no** (3 up, 3 down) |
+| Diebold–Mariano, 502 sessions | are the forecasts different? | p = 0.260 — **no** |
 
 The honest reading is that the VIX block does not significantly improve the
 forecast. It nudges the point estimate up reliably, but the improvement is
@@ -236,7 +239,8 @@ inside the noise band of the test period and does not repeat across validation
 years. Keeping it is defensible on grounds of it being exogenous information
 that costs nothing; claiming it as a contributor is not.
 
-See `results/tables/vix_significance.csv` and figures 12–13.
+The result is recorded in `results/tables/vix_significance.csv` and figures
+16–17. These are optional outputs of `make ablation`.
 
 ---
 
@@ -319,58 +323,70 @@ not significant.
 
 ## 9. What the models actually use
 
-M4's gain importance, averaged over the seed ensemble, aggregated by group:
+The current M4 is not a level model built from scratch: Ray Tune selected
+`anchor=log_v`, so today's log volume supplies the starting forecast and the
+trees learn the adjustment around it. Its split gain therefore concentrates on
+deviations and known calendar effects rather than on the six highly correlated
+level features described in §4.
+
+Gain importance, averaged over the five-seed ensemble and aggregated by group:
 
 | Group | Features | Share of total gain | Features ever split on |
 |---|---|---|---|
-| **volume** | 19 | **92.7%** | 19 / 19 |
-| events | 14 | 3.1% | 13 / 14 |
-| seasonality | 23 | 1.9% | 21 / 23 |
-| implied_vol | 9 | 1.2% | 9 / 9 |
-| price | 13 | 1.0% | 12 / 13 |
+| **volume** | 19 | **34.3%** | 19 / 19 |
+| events | 14 | 28.0% | 13 / 14 |
+| seasonality | 23 | 23.4% | 21 / 23 |
+| price | 13 | 8.2% | 12 / 13 |
+| implied_vol | 9 | 6.2% | 9 / 9 |
 
-The top ten individual features:
+The top ten individual features by gain are:
 
 | Feature | Gain share |
 |---|---|
-| `log_v_mean22` | 20.7% |
-| `log_v_ewm5` | 19.8% |
-| `log_v_ewm20` | 17.5% |
-| `log_v_mean5` | 15.0% |
-| `log_v` | 10.9% |
-| `log_v_mean66` | 5.9% |
-| `log_v_lag1` | 1.4% |
-| `next_is_half_day` | 1.3% |
-| `vix_log` | 0.5% |
-| `next_is_holiday_week` | 0.4% |
+| `log_v_dev22` | 9.6% |
+| `next_is_half_day` | 8.7% |
+| `today_is_triple_witching` | 6.7% |
+| `log_v_dev5` | 5.5% |
+| `next_dow_1` | 4.8% |
+| `log_v_dev66` | 3.8% |
+| `next_dow_0` | 3.6% |
+| `spike_ratio22` | 3.6% |
+| `next_is_triple_witching` | 2.9% |
+| `next_is_before_holiday` | 2.2% |
 
-**Read the ordering within the level block with care.** Those top six are
-0.93–0.998 correlated with one another (§4). Gain is split among substitutes
-essentially arbitrarily — that `log_v_mean22` outranks `log_v_ewm20` is a
-property of this particular fit, not evidence that the 22-day mean is the better
-statistic. The robust claim is the aggregate: **six level features — five of
-them smoothed — carry 89.6% of the model between them.** Everything else adjusts
-the margin.
+Gain says where a tree found useful splits, not how far those splits moved the
+forecast. TreeSHAP gives the complementary view over the 502 test sessions:
+
+| Group | Share of absolute SHAP contribution | Features used |
+|---|---|---|
+| **seasonality** | **28.5%** | 21 / 23 |
+| volume | 27.5% | 19 / 19 |
+| events | 22.0% | 13 / 14 |
+| price | 12.0% | 12 / 13 |
+| implied_vol | 10.0% | 9 / 9 |
+
+The distinction matters. `next_dow_4` is only 18th by gain but second by mean
+absolute SHAP contribution, while `log_v_dev22` ranks first by gain and sixth by
+SHAP. Across the test set, the largest average adjustments come from the
+66-session volume deviation, Friday, the 5-session volume deviation, the gap to
+the next session, and Monday. Figures 10 and 12–15 show both views.
 
 Four features are never split on at all:
 
 | Dead feature | Why |
 |---|---|
-| `next_is_long_weekend` | `gap_days == 4` — nested inside `next_is_after_holiday` (`gap_days > 3`) and fully implied by `next_gap_days`, which is itself a feature. |
+| `next_is_long_weekend` | `gap_days == 4` — nested inside `next_is_after_holiday` (`gap_days > 3`) and fully implied by `next_gap_days`. |
 | `ret_sign` | `sign(ret)` when `ret` is already present. |
-| `next_month_3`, `next_month_10` | Two of twelve month dummies the trees found no use for. |
+| `next_is_year_end`, `next_month_3` | Sparse or redundant calendar indicators the fitted trees found no use for. |
 
-None of these are harmful — XGBoost simply ignores them — but the first two are
-genuine redundancy rather than sampling noise, and could be dropped.
+None is harmful — XGBoost simply ignores it — but the first two are structural
+redundancies and could be dropped.
 
-> **Provenance.** Every figure in this section comes from the committed run in
-> `results/tables/m4_feature_importance.csv`, and describes *that* fit. As the
-> project README records under *Reproducibility*, M4's selected hyperparameters
-> are sensitive to the XGBoost build, so both the shares and the exact list of
-> dead features will shift on a different library stack. What should not shift
-> is the shape of the result — the volume block dominating by an order of
-> magnitude — because that follows from the autocorrelation in the data (0.94 at
-> lag 1, 0.86 at lag 40) rather than from any tuning choice.
+> **Provenance.** The values in this section come from the current
+> `results/tables/m4_feature_importance.csv` and `m4_shap_*` tables. They
+> describe the Ray-selected Tweedie fit with a `log_v` anchor. Exact shares and
+> dead features can shift with the XGBoost build or a new tuning run, so the
+> result tables, not these rounded summaries, remain the source of truth.
 
 ---
 
@@ -468,7 +484,11 @@ couplings are worth knowing:
 | `results/tables/feature_group_counts.csv` | the group totals |
 | `results/tables/feature_matrix.csv` | matrix shape and the split boundaries |
 | `results/tables/m4_feature_importance.csv` | full 78-row gain ranking |
+| `results/tables/m4_shap_summary.csv` | test-period SHAP ranking and group labels |
+| `results/tables/m4_shap_by_group.csv` | absolute SHAP contribution by feature group |
 | `results/tables/m3_coefficients.csv` | fitted calendar effects with HAC intervals |
 | `results/plots/03_calendar_effects.png` | event and weekday profiles |
 | `results/plots/10_m4_feature_importance.png` | the top-15 importance chart |
 | `results/plots/11_m3_coefficients.png` | the calendar coefficients as a forest plot |
+| `results/plots/12_m4_shap_beeswarm.png` | direction and spread of per-session effects |
+| `results/plots/13_m4_shap_by_group.png` | contribution shares by feature group |

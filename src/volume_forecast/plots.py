@@ -804,7 +804,7 @@ def one_se_rule(config_scores: pd.DataFrame, *, model: str = "M3_arx") -> Figure
         fig, "Configurations are chosen by the one-standard-error rule",
         "The rule keeps the simplest configuration whose fold mean clears the best "
         "mean minus its own standard error. Here that is an AR(3), not the AR(8) "
-        "with the highest mean; the same rule cuts M2 from ten lags to three.",
+        "with the highest mean; the same rule cuts M2 from ten lags to four.",
     )
     fig.subplots_adjust(left=0.085, right=0.985, top=top, bottom=0.125)
 
@@ -860,10 +860,10 @@ def cv_vs_test(cv_selected: pd.DataFrame, test_metrics: pd.DataFrame) -> Figure:
     """Did the cross-validated score survive contact with the held-out years?"""
     fig, ax = plt.subplots(figsize=(8.6, 3.6))
     top = header(
-        fig, "Cross-validation ranked the models correctly",
-        "The ordering on 2017-2018 is identical to the ordering on the 2011-2016 "
-        "folds, and the two strongest models did better out of sample than in "
-        "cross-validation. Whiskers are +/-1 standard error of the fold mean.",
+        fig, "Cross-validation identified the two leaders",
+        "M4 and M3 rank first and second both in the 2011-2016 folds and on "
+        "2017-2018; M1 and M2 swap behind them. Both leaders did better out of "
+        "sample than in cross-validation. Whiskers are +/-1 standard error.",
     )
     fig.subplots_adjust(left=0.23, right=0.97, top=top, bottom=0.145)
 
@@ -1021,8 +1021,8 @@ def forecast_vs_actual(predictions: pd.DataFrame, *, model: str = "M4_xgboost") 
     top = header(
         fig, "Forecast against realised volume, 2017-2018",
         f"{within:.0%} of sessions land within +/-10% and the median miss is "
-        f"{median:.1%}. The largest errors are all single-session surges, which "
-        "the model under-shoots rather than misses entirely.",
+        f"{median:.1%}. The model still under-shoots the largest volume spikes "
+        "and occasionally over-predicts the reversal after one.",
     )
     fig.subplots_adjust(left=0.07, right=0.985, top=top, bottom=0.085, hspace=0.16)
 
@@ -1115,25 +1115,11 @@ def feature_importance(importance: pd.DataFrame, *, top_n: int = 15) -> Figure:
     """Figure 10: the strongest M4 features by share of total gain."""
     fig, ax = plt.subplots(figsize=(8.4, 4.8))
     covered = importance["share"].head(top_n).sum()
-    # The run of volume levels at the head of the ranking, measured rather than
-    # asserted: how many there are and what they carry both move with the
-    # selected configuration.
-    ranked = importance["feature"].tolist()
-    n_levels = next(
-        (i for i, name in enumerate(ranked) if not name.startswith("log_v")),
-        len(ranked),
-    )
-    levels = importance["share"].head(n_levels).sum()
-    # "Smoothed" means an average, not merely a lag: `log_v` and `log_v_lag1`
-    # are both raw levels of a single session.
-    smoothed = sum(1 for name in ranked[:n_levels]
-                   if "mean" in name or "ewm" in name)
     top = header(
         fig, f"What the boosted model leans on: top {top_n} features",
-        f"These carry {covered:.0%} of total gain, and the {n_levels} volume levels "
-        f"at the head of the ranking - {smoothed} of them smoothed - take "
-        f"{levels:.0%} on their own. The calendar flags and VIX refine the "
-        "forecast rather than drive it.",
+        f"These carry {covered:.0%} of total gain. The leading splits span recent "
+        "volume deviations and known calendar effects; gain measures where the "
+        "trees improve, not each feature's average forecast contribution.",
     )
     fig.subplots_adjust(left=0.315, right=0.97, top=top, bottom=0.105)
 
@@ -1331,10 +1317,10 @@ def shap_by_group(by_group: pd.DataFrame) -> Figure:
     frame = by_group.sort_values("share").reset_index(drop=True)
     leader = frame.iloc[-1]
     top = header(
-        fig, "Where the forecast actually comes from",
+        fig, "Where the tree adjustment comes from",
         f"The {GROUP_LABELS.get(leader['group'], leader['group'])} block carries "
         f"{leader['share'] * 100:.0f}% of the model's total absolute contribution. "
-        "The other four blocks together adjust that level rather than set it; "
+        "No single block dominates the adjustment around the model's volume anchor; "
         "the count on each bar is the predictors the trees ever split on.",
     )
     fig.subplots_adjust(left=0.235, right=0.97, top=top, bottom=0.165)
@@ -2017,4 +2003,3 @@ def vix_by_period(fold_scores: pd.DataFrame, test_metrics: pd.DataFrame) -> Figu
     ax.tick_params(axis="y", length=0)
     ax.set_xlabel("change in R-squared from adding the VIX block")
     return fig
-

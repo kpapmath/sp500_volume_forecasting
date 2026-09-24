@@ -40,11 +40,14 @@ own variants.
 | `test_linear.py` | OLS-on-lags and its coefficient reporting |
 | `test_timeseries.py` | AR(p)-X, its design matrix, HAC errors and BIC |
 | `test_boosting.py` | the custom objective's gradients, anchors, recency weights, XGBoost wiring |
+| `test_explain.py` | TreeSHAP extraction, rankings, group roll-ups, and session waterfalls |
 | `test_tuning.py` | fold scoring, the one-standard-error rule, the grid search |
+| `test_ablation.py` | VIX removal, paired comparisons, and ablation output tables |
 | `test_results.py` | CSV writing and the table index |
 | `test_cli.py` | config loading, path resolution, the feature cache |
 | `test_tune_ray.py` | config normalisation, complexity penalties, trial tables, the Ray driver |
 | `test_plots.py` | the house style, the bar/marker geometry, and every figure's structure |
+| `test_residuals.py` | residual summaries, serial-correlation tests, ARCH, normality, and verdicts |
 | `test_pipeline.py` | the stages end to end, the script helpers, and `config.yaml` itself |
 
 `test_plots.py` builds each figure from the CSVs in `results/tables` and asserts

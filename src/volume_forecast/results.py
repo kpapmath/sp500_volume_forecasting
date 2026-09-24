@@ -140,6 +140,34 @@ CAPTIONS: dict[str, tuple[str, str]] = {
         "Per-session TreeSHAP contribution of every M4 feature over the test "
         "period, with the base value.",
     ),
+    "vix_control.csv": (
+        "tab:vix_control",
+        "Control check that M0-M3 forecasts are unchanged when the VIX block is removed.",
+    ),
+    "vix_seed_scores.csv": (
+        "tab:vix_seed_scores",
+        "M4 test accuracy with and without VIX, paired over individual random seeds.",
+    ),
+    "vix_test_metrics.csv": (
+        "tab:vix_test_metrics",
+        "M4 test accuracy with VIX, without VIX, and after re-tuning without VIX.",
+    ),
+    "vix_predictions.csv": (
+        "tab:vix_predictions",
+        "Per-session forecasts used by the VIX feature-block ablation.",
+    ),
+    "vix_fold_scores.csv": (
+        "tab:vix_fold_scores",
+        "M4 accuracy with and without VIX on each expanding validation fold.",
+    ),
+    "vix_dm_lags.csv": (
+        "tab:vix_dm_lags",
+        "Sensitivity of the VIX ablation's Diebold-Mariano test to the HAC lag.",
+    ),
+    "vix_significance.csv": (
+        "tab:vix_significance",
+        "Seed, validation-fold, and test-period significance checks for the VIX block.",
+    ),
     "residual_summary.csv": (
         "tab:residual_summary",
         "Shape of each model's test-period residual distribution, with a "
